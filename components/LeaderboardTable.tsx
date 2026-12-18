@@ -217,7 +217,7 @@ const COLUMNS: Column[] = [
   },
   {
     key: "value",
-    label: "Value",
+    label: "Est. value",
     group: "Economics",
     numeric: true,
     title:
@@ -235,6 +235,7 @@ const COLUMNS: Column[] = [
             dim={r.lowConfidence}
             title={`Value rank #${r.valueRank}${r.valueBasis === "post" ? " (post-rate basis)" : ""}`}
           />
+          {r.lowConfidence && <span className="text-xs text-warn">Limited data</span>}
         </span>
       ),
   },
@@ -243,7 +244,7 @@ const COLUMNS: Column[] = [
     label: "Pricing",
     group: "Economics",
     defaultHidden: true,
-    title: "Implied CPM vs niche peers: ≤0.70× underpriced · ≥1.40× overpriced",
+    title: "Estimated CPM vs peers: ≤0.70× below · ≥1.40× above",
     sortVal: (r) => r.priceVsPeersPct,
     render: (r) => <PricePosition r={r} />,
   },
@@ -294,7 +295,7 @@ function basisCpm(r: LeaderboardRow): number | null {
 
 const PRESETS: { key: string; label: string; money?: boolean }[] = [
   { key: "performance", label: "Top performance" },
-  { key: "value", label: "Best value", money: true },
+  { key: "value", label: "Estimated value", money: true },
   { key: "rising", label: "Rising" },
   { key: "falling", label: "Falling" },
 ];
@@ -453,6 +454,9 @@ export function LeaderboardTable({
           </button>
         </div>
       </div>
+      <p className="mb-3 text-sm text-muted">
+        Priced means a positive quote-tweet rate, falling back to a positive post rate. Value compares organic views and engagement per dollar, not guaranteed paid results. Limited data means too few recent posts or stale or missing polling data.
+      </p>
       {/* Presets */}
       <div className="mb-3 flex flex-wrap items-center gap-1.5">
         {PRESETS.map((p) => {
@@ -626,7 +630,7 @@ export function LeaderboardTable({
               </dl>
               <footer>
                 {r.lowConfidence ? (
-                  <Badge color="amber">Limited data</Badge>
+                  <span className="text-xs text-warn">Limited data: {r.lowConfidenceReasons.join("; ")}</span>
                 ) : (
                   <span>
                     {r.tags.slice(0, 2).join(" · ") || "Uncategorized"}
@@ -692,10 +696,7 @@ export function LeaderboardTable({
               {filtered.map((r) => (
                 <tr
                   key={r.accountId}
-                  className={clsx(
-                    "group hover:bg-surface-2",
-                    r.lowConfidence && "opacity-60",
-                  )}
+                  className="group hover:bg-surface-2"
                 >
                   <td className="sticky left-0 z-10 border-b border-r border-line-soft bg-surface px-3 py-2 group-hover:bg-surface-2">
                     <Link
@@ -713,16 +714,10 @@ export function LeaderboardTable({
                         </span>
                         <span className="flex items-center gap-1 truncate text-xs text-subtle">
                           @{r.username}
-                          {r.lowConfidence && (
-                            <span
-                              className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn"
-                              title={
-                                "Low confidence: " +
-                                r.lowConfidenceReasons.join("; ")
-                              }
-                            />
-                          )}
                         </span>
+                        {r.lowConfidence && (
+                          <span className="block text-xs text-warn" title={r.lowConfidenceReasons.join("; ")}>Limited data</span>
+                        )}
                       </span>
                     </Link>
                   </td>
@@ -816,7 +811,7 @@ function Signed({ pct }: { pct: number | null }) {
 function CpmCell({ r }: { r: LeaderboardRow }) {
   const cpm = basisCpm(r);
   if (cpm == null) return <span className="text-subtle">—</span>;
-  const arrow =
+  const arrow = r.lowConfidence ? null :
     r.pricePosition === "underpriced" ? (
       <span
         className="text-money-400"
@@ -854,6 +849,7 @@ function CpmCell({ r }: { r: LeaderboardRow }) {
 }
 
 function PricePosition({ r }: { r: LeaderboardRow }) {
+  if (r.lowConfidence) return <span className="text-warn">Limited data</span>;
   if (r.pricePosition == null) return <span className="text-subtle">—</span>;
   const pct =
     r.priceVsPeersPct != null
@@ -863,18 +859,18 @@ function PricePosition({ r }: { r: LeaderboardRow }) {
   if (r.pricePosition === "underpriced")
     return (
       <span title={title}>
-        <Badge color="teal">under {pct}</Badge>
+        <Badge color="teal">below {pct}</Badge>
       </span>
     );
   if (r.pricePosition === "overpriced")
     return (
       <span title={title}>
-        <Badge color="red">over {pct}</Badge>
+        <Badge color="red">above {pct}</Badge>
       </span>
     );
   return (
     <span title={title}>
-      <Badge color="slate">fair {pct}</Badge>
+      <Badge color="slate">near peers {pct}</Badge>
     </span>
   );
 }
