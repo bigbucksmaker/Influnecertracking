@@ -1,3 +1,4 @@
+import {prisma} from "@/lib/db";
 import { notFound } from "next/navigation";
 import { cachedCampaignDetail, cachedShortlists } from "@/lib/cache";
 import { getSettings } from "@/lib/settings";
@@ -16,12 +17,15 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
     listTrackers(id),
   ]);
   if (!campaign) notFound();
-  return (
+  // Analytics remains available before execution storage is provisioned.
+  const linked=await prisma.campaignExecution.findUnique({where:{campaignId:id},select:{campaignId:true}}).catch(()=>null);
+  return (<>
+    {linked&&<a href={'/campaigns/execution?id='+encodeURIComponent(id)} className="inline-block mb-4 font-medium underline">Open confirmations and deliverables →</a>}
     <CampaignDetail
       campaign={campaign}
       underdeliverThreshold={settings.underdeliverThreshold}
       rosterShortlists={shortlists.filter((s) => s.campaignId === id)}
       trackers={trackers}
-    />
+    /></>
   );
 }

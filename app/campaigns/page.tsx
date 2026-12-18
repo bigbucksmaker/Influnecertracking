@@ -12,6 +12,7 @@ export default async function CampaignsPage() {
       <PageHeader
         title="Campaigns" description="Compare paid posts with each creator’s usual reach and engagement. Rates don’t affect the score."
       />
+      <a href="/campaigns/execution" className="inline-block mb-5 font-medium underline">Campaign execution · Confirmations and deliverables →</a>
       <CampaignsManager campaigns={campaigns} />
     </>
   );

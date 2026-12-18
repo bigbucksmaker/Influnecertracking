@@ -49,7 +49,10 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   if ("error" in gate) return gate.error;
   const { id } = await params;
   // Deleting a campaign cascades to its placements (never the Post/Account).
-  await prisma.campaign.delete({ where: { id } }).catch(() => null);
+  try { await prisma.campaign.delete({where:{id}}) } catch(e){
+    if(e&&typeof e==='object'&&'code' in e&&e.code==='P2003')return NextResponse.json({error:'Campaign has linked records. Close it instead of deleting.'},{status:409});
+    return NextResponse.json({error:'Campaign could not be deleted.'},{status:400});
+  }
   for (const t of [CACHE_TAGS.campaigns]) revalidateTag(t);
   return NextResponse.json({ ok: true });
 }

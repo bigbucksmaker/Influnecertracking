@@ -155,6 +155,7 @@ export default function StudioVersions({
     <section className={styles.versions}>
       <div className={styles.toolbar}>
         <h2>Saved versions</h2>
+        {a&&<a className={styles.open} href={'/campaigns/execution?plan='+encodeURIComponent(a.id)} target="_blank" rel="noreferrer">Start or open campaign ↗</a>}
         {a && <button type="button" className={styles.open} disabled={busy} onClick={() => load(a)}>Open editable copy</button>}
       </div>
       <p>Open a copy of the selected version without changing the original. Saved prices may differ from today’s directory.</p>
