@@ -1,3 +1,4 @@
+import {eligibleHistory,nextPage,transientSearchError} from "./history-pages";
 import { prisma } from "./db";
 import { getProvider } from "./provider";
 import type { Account, AppSettings } from "@prisma/client";
@@ -88,6 +89,7 @@ export async function backfillAccount(
       provider.getUserByUsername(username),
     );
     credits += prof.cost.creditsCharged;
+    if(account.xUserId && prof.data.xUserId !== account.xUserId)throw Error('Profile identity changed; review this handle.');
     await ingestProfile(accountId, prof.data, { capturedAt, source: "backfill", apiCallId: profId });
     const userId = prof.data.xUserId || undefined;
 
@@ -96,25 +98,37 @@ export async function backfillAccount(
     const until = toUnixSeconds(capturedAt);
     const query = `from:${username} since_time:${since} until_time:${until}`;
 
-    let cursor: string | undefined = "";
-    const maxPages = 25;
-    for (let page = 0; page < maxPages; page++) {
-      const { res, apiCallId } = await callTracked("advanced_search", ctx, () =>
-        provider.searchTweets({ query, queryType: "Latest", cursor }),
-      );
-      credits += res.cost.creditsCharged;
-      const r = await ingestPosts(
-        accountId,
-        res.data,
-        { capturedAt, source: "backfill", apiCallId },
-        { freezeAgeDays: settings.freezeAgeDays, includeReplies: settings.includeReplies },
-      );
-      posts += r.postsSeen;
-      snapshots += r.snapshotsCreated;
-      if (r.maxPostedAt && (!maxPostedAt || r.maxPostedAt > maxPostedAt)) maxPostedAt = r.maxPostedAt;
-      if (!res.hasNextPage || !res.nextCursor) break;
-      cursor = res.nextCursor;
+    const seen=new Set<string>();
+    const cursors=new Set<string>();
+    let cursor='',fallback=false,complete=false;
+    // Bound both endpoints together. Do not silently mark partial history complete.
+    const maxPages=25;
+    for(let page=0;page<maxPages;page++){
+      if(Date.now()-capturedAt.getTime()>230000)throw Error('History incomplete: runtime limit');
+      let tracked:{res:AnyResult<RawPostMetrics[]>;apiCallId:string};
+      try{
+        tracked=fallback?await callTracked('user_last_tweets',ctx,()=>provider.getUserLatestTweets({username,userId,cursor,includeReplies:settings.includeReplies})):
+          await callTracked('advanced_search',ctx,()=>provider.searchTweets({query,queryType:'Latest',cursor}));
+      }catch(error){
+        // Only after the provider's normal retry policy has exhausted server errors.
+        if(fallback||!transientSearchError(error)||page===maxPages-1)throw error;
+        fallback=true;cursor='';cursors.clear();continue;
+      }
+      const {res,apiCallId}=tracked;credits+=res.cost.creditsCharged;
+      const picked=eligibleHistory(res.data,userId,username,since*1000,capturedAt.getTime(),seen);
+      const r=await ingestPosts(accountId,picked,{capturedAt,source:'backfill',apiCallId},{freezeAgeDays:settings.freezeAgeDays,includeReplies:settings.includeReplies});
+      posts+=r.postsSeen;snapshots+=r.snapshotsCreated;
+      if(r.maxPostedAt&&(!maxPostedAt||r.maxPostedAt>maxPostedAt))maxPostedAt=r.maxPostedAt;
+      // One pinned post cannot finish a timeline. Require a full page of older dates.
+      if(fallback&&res.data.length>1&&res.data.every(p=>p.postedAt.getTime()<since*1000)){complete=true;break}
+      const next=nextPage(res.hasNextPage,res.nextCursor,cursors,maxPages-page-1);
+      if(next===null){
+        if(fallback&&seen.size===0&&!res.data.some(p=>p.postedAt.getTime()<since*1000))throw Error('History incomplete: no usable timeline evidence');
+        complete=true;break;
+      }
+      cursor=next;
     }
+    if(!complete)throw Error('History incomplete');
 
     await prisma.account.update({
       where: { id: accountId },
