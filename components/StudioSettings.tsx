@@ -49,6 +49,11 @@ export default function StudioSettings({
   );
   const [shared, setShared] = useState(p.shared.join(", ")),
     [hardware, setHardware] = useState(p.hardware.join(", "));
+  const [rules, editRules] = useState(
+    Object.entries(p.booking ?? {})
+      .map(([h, v]) => `${h} ${v}`)
+      .join("\n"),
+  );
   const agreements = p.agreements ?? [];
   const update = (i: number, d: Partial<Tier>) =>
     set({ ...p, tiers: p.tiers.map((t, j) => (i === j ? { ...t, ...d } : t)) });
@@ -91,8 +96,44 @@ export default function StudioSettings({
       say("Use one unique handle: reason per line.");
       return;
     }
+    const booking: NonNullable<Policy["booking"]> = {};
+    for (const row of rules.split("\n").filter((l) => l.trim())) {
+      const [h, value, extra] = row
+        .trim()
+        .toLowerCase()
+        .replace(/^@/, "")
+        .split(/\s+/);
+      if (!/^[a-z0-9_]{1,15}$/.test(h) || h in booking || extra) {
+        say("Check duplicate or malformed booking row: " + row);
+        return;
+      }
+      if (
+        value === "review" ||
+        value === "confirm" ||
+        value === "unavailable" ||
+        value === "bundle"
+      )
+        booking[h] = value;
+      else if (/^[1-9]\d{0,6}$/.test(value) && Number(value) <= 1000000)
+        booking[h] = Number(value);
+      else {
+        say("Invalid booking rule for @" + h);
+        return;
+      }
+      if (
+        typeof booking[h] === "number" &&
+        (handles(shared).includes(h) ||
+          agreements.some((a) => a.handles.includes(h)))
+      ) {
+        say(
+          `Remove @${h} from shared agreements before approving a solo quote.`,
+        );
+        return;
+      }
+    }
     void save({
       ...p,
+      booking,
       signals: Object.fromEntries(entries),
       shared: handles(shared),
       hardware: handles(hardware),
@@ -415,6 +456,38 @@ export default function StudioSettings({
           >
             Add agreement
           </button>
+        </section>
+        <section>
+          <h2>Booking eligibility</h2>
+          <p>
+            One rule per line. Enter a handle followed by the approved solo
+            quote in whole USD, or a status: bundle (registered agreement only),
+            confirm (price pending), review (agreement pending), unavailable.
+            Pending and unavailable accounts cannot be used even in bundles.
+            Updating a quote requires fresh approval.
+          </p>
+          <label>
+            Private booking rules
+            <textarea
+              rows={7}
+              placeholder={"example 500\nsecond review"}
+              value={rules}
+              onChange={(e) => editRules(e.target.value)}
+            />
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={!!p.requireApproval}
+              onChange={(e) => set({ ...p, requireApproval: e.target.checked })}
+            />{" "}
+            Only approved quotes and registered agreements
+          </label>
+          <p>
+            {p.requireApproval
+              ? "Unlisted accounts cannot be used individually. Check package coverage before saving."
+              : "Unlisted priced accounts remain available for planning. Shared-only restrictions still apply."}
+          </p>
         </section>
         <section id="Preferences">
           <h2>Creator preferences</h2>

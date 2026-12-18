@@ -217,6 +217,7 @@ export default function Studio({
     [method, choose] = useState<Method>("Proven"),
     [parent, lineage] = useState<string | undefined>(),
     [rawPool, setRawPool] = useState<Deal[]>([]);
+  const [description, describe] = useState("");
   const [applied, applyResearch] = useState(false);
   const [research, found] = useState<{
     source: string;
@@ -272,6 +273,14 @@ export default function Studio({
     setSearch("");
   }
   const flags = teamEvidence(policy.signals, votes, category);
+  const unconfirmed =
+    roster?.deals
+      .filter(
+        (d) =>
+          !d.shared &&
+          typeof policy.booking?.[d.members[0].handle] !== "number",
+      )
+      .map((d) => "@" + d.members[0].handle) ?? [];
   const issue = draft ? draftIssue(draft, room) : "";
   function allowDiscard() {
     return (
@@ -458,6 +467,7 @@ export default function Studio({
         );
       if (!allowDiscard()) return;
       clearTrail();
+      describe("");
       setClient(v.client);
       setUrl(v.domain);
       setCategory(v.category);
@@ -538,6 +548,7 @@ export default function Studio({
         try {
           const x = await call({
             action: "suggest",
+            description: description.trim() || undefined,
             ...input,
             tags: choices.slice(0, 250),
           });
@@ -545,7 +556,9 @@ export default function Studio({
           selected = x.tags;
 
           setMsg(
-            "Inferred from name and domain only. Check category and tags.",
+            description.trim()
+              ? "Used your description, not a verified website. Check category and tags."
+              : "Inferred from name and domain only. Check category and tags.",
           );
         } catch {
           setMsg("AI unavailable. Used the visible category and tags.");
@@ -791,9 +804,12 @@ export default function Studio({
                       placeholder="Company name"
                       value={client}
                       maxLength={120}
-                      onChange={(e) =>
-                        resetBrief() && setClient(e.target.value)
-                      }
+                      onChange={(e) => {
+                        if (resetBrief()) {
+                          describe("");
+                          setClient(e.target.value);
+                        }
+                      }}
                     />
                   </label>
                   <label>
@@ -801,7 +817,12 @@ export default function Studio({
                     <input
                       value={url}
                       placeholder="example.com"
-                      onChange={(e) => resetBrief() && setUrl(e.target.value)}
+                      onChange={(e) => {
+                        if (resetBrief()) {
+                          describe("");
+                          setUrl(e.target.value);
+                        }
+                      }}
                     />
                   </label>
                   <label>
@@ -995,9 +1016,28 @@ export default function Studio({
                     />
                   </label>
                 </details>
+                {!roster && !applied && (
+                  <details>
+                    <summary>Describe the product manually</summary>
+                    <label>
+                      Public product details and intended audience
+                      <textarea
+                        maxLength={800}
+                        value={description}
+                        onChange={(e) => describe(e.target.value)}
+                        placeholder="What does the product do, and for whom?"
+                      />
+                    </label>
+                    <p>
+                      AI build sends this text with the name, domain and topic
+                      choices. Use public information only. This note is not
+                      saved. Build with current settings skips AI.
+                    </p>
+                  </details>
+                )}
                 <p className={styles.disclosure}>
-                  AI receives the client name, domain and available tags, not
-                  rates. Disclose paid work.
+                  AI receives the client name, domain, optional description and
+                  available tags, not directory rates. Disclose paid work.
                 </p>
               </div>
               <aside className={styles.estimate}>
@@ -1095,6 +1135,20 @@ export default function Studio({
                     Build with current settings
                   </button>
                 )}
+                <details>
+                  <summary>
+                    {policy.requireApproval
+                      ? "Approved quotes only"
+                      : "Planning rates · check before booking"}
+                  </summary>
+                  <p>
+                    {Object.keys(policy.booking ?? {}).length} booking rules.{" "}
+                    {policy.requireApproval
+                      ? "Unapproved solo rates are excluded."
+                      : "Unlisted rates are not confirmed. Review before booking."}{" "}
+                    Shared agreements count once.
+                  </p>
+                </details>
               </aside>
             </fieldset>
           </section>
@@ -1148,6 +1202,10 @@ export default function Studio({
                 </p>
               )}
               <RefinePicks
+                people={people}
+                policy={policy}
+                flags={flags}
+                tags={tags}
                 key={`${editId}:${tier.fee}:${other}:${margin}`}
                 deals={ds}
                 pool={pool}
@@ -1161,6 +1219,17 @@ export default function Studio({
                   !busy && trail.forward.length ? () => step(false) : undefined
                 }
               />
+              {unconfirmed.length > 0 && (
+                <details>
+                  <summary>
+                    {unconfirmed.length} solo quotes not explicitly approved ·
+                    planning only
+                  </summary>
+                  <p>
+                    Confirm these terms before booking: {unconfirmed.join(", ")}
+                  </p>
+                </details>
+              )}
               {dirty && <p>Unsaved draft · Changes are local until saved.</p>}
               {issue && (
                 <p role="alert">
