@@ -41,72 +41,76 @@ export default async function CostPage() {
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Card className="p-5">
           <h2 className="mb-3 text-sm font-semibold text-fg">By endpoint (this month)</h2>
-          <table className="data w-full text-sm">
-            <thead className="border-b border-line">
-              <tr>
-                <th className="py-2 text-left">Endpoint</th>
-                <th className="py-2 text-right">Requests</th>
-                <th className="py-2 text-right">Credits</th>
-                <th className="py-2 text-right">Cost</th>
-              </tr>
-            </thead>
-            <tbody>
-              {cost.byEndpoint.map((e) => (
-                <tr key={e.endpoint} className="border-b border-line-soft last:border-0">
-                  <td className="py-2">{ENDPOINT_LABELS[e.endpoint] ?? e.endpoint}</td>
-                  <td className="py-2 text-right tabular-nums">{formatNumber(e.requests)}</td>
-                  <td className="py-2 text-right tabular-nums">{formatCredits(e.credits)}</td>
-                  <td className="py-2 text-right tabular-nums">{formatUsd(e.usd)}</td>
-                </tr>
-              ))}
-              {cost.byEndpoint.length === 0 && (
+          <div className="scroll-thin overflow-x-auto" role="region" aria-label="Monthly costs by endpoint" tabIndex={0}>
+            <table className="data w-full text-sm">
+              <thead className="border-b border-line">
                 <tr>
-                  <td colSpan={4} className="py-8 text-center text-subtle">
-                    No API calls yet this month.
-                  </td>
+                  <th className="py-2 text-left">Endpoint</th>
+                  <th className="py-2 text-right">Requests</th>
+                  <th className="py-2 text-right">Credits</th>
+                  <th className="py-2 text-right">Cost</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {cost.byEndpoint.map((e) => (
+                  <tr key={e.endpoint} className="border-b border-line-soft last:border-0">
+                    <td className="py-2">{ENDPOINT_LABELS[e.endpoint] ?? e.endpoint}</td>
+                    <td className="py-2 text-right tabular-nums">{formatNumber(e.requests)}</td>
+                    <td className="py-2 text-right tabular-nums">{formatCredits(e.credits)}</td>
+                    <td className="py-2 text-right tabular-nums">{formatUsd(e.usd)}</td>
+                  </tr>
+                ))}
+                {cost.byEndpoint.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="py-8 text-center text-subtle">
+                      No API calls yet this month.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </Card>
 
         <Card className="p-5">
           <h2 className="mb-3 text-sm font-semibold text-fg">Top spend by influencer</h2>
-          <table className="data w-full text-sm">
-            <thead className="border-b border-line">
-              <tr>
-                <th className="py-2 text-left">Account</th>
-                <th className="py-2 text-right">Requests</th>
-                <th className="py-2 text-right">Credits</th>
-                <th className="py-2 text-right">Cost</th>
-              </tr>
-            </thead>
-            <tbody>
-              {cost.byInfluencer.map((i) => (
-                <tr key={i.accountId ?? "none"} className="border-b border-line-soft last:border-0">
-                  <td className="py-2">
-                    {i.accountId ? (
-                      <Link href={`/influencer/${i.username}`} className="text-accent-400 hover:underline">
-                        @{i.username}
-                      </Link>
-                    ) : (
-                      <span className="text-subtle">{i.username}</span>
-                    )}
-                  </td>
-                  <td className="py-2 text-right tabular-nums">{formatNumber(i.requests)}</td>
-                  <td className="py-2 text-right tabular-nums">{formatCredits(i.credits)}</td>
-                  <td className="py-2 text-right tabular-nums">{formatUsd(i.usd)}</td>
-                </tr>
-              ))}
-              {cost.byInfluencer.length === 0 && (
+          <div className="scroll-thin overflow-x-auto" role="region" aria-label="Top spend by influencer" tabIndex={0}>
+            <table className="data w-full text-sm">
+              <thead className="border-b border-line">
                 <tr>
-                  <td colSpan={4} className="py-8 text-center text-subtle">
-                    No attributed spend yet.
-                  </td>
+                  <th className="py-2 text-left">Account</th>
+                  <th className="py-2 text-right">Requests</th>
+                  <th className="py-2 text-right">Credits</th>
+                  <th className="py-2 text-right">Cost</th>
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {cost.byInfluencer.map((i) => (
+                  <tr key={i.accountId ?? "none"} className="border-b border-line-soft last:border-0">
+                    <td className="py-2">
+                      {i.accountId ? (
+                        <Link href={`/influencer/${i.username}`} className="text-accent-400 hover:underline">
+                          @{i.username}
+                        </Link>
+                      ) : (
+                        <span className="text-subtle">{i.username}</span>
+                      )}
+                    </td>
+                    <td className="py-2 text-right tabular-nums">{formatNumber(i.requests)}</td>
+                    <td className="py-2 text-right tabular-nums">{formatCredits(i.credits)}</td>
+                    <td className="py-2 text-right tabular-nums">{formatUsd(i.usd)}</td>
+                  </tr>
+                ))}
+                {cost.byInfluencer.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="py-8 text-center text-subtle">
+                      No attributed spend yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </Card>
       </div>
 
@@ -116,39 +120,41 @@ export default async function CostPage() {
           Based on your projected month-end spend of{" "}
           <b>{formatCredits(cost.projectedMonth)}</b>, the recommended plan is highlighted.
         </p>
-        <table className="data w-full text-sm">
-          <thead className="border-b border-line">
-            <tr>
-              <th className="py-2 text-left">Plan</th>
-              <th className="py-2 text-right">Monthly credits</th>
-              <th className="py-2 text-right">Price</th>
-              <th className="py-2 text-right">Projected use</th>
-              <th className="py-2 text-left"></th>
-            </tr>
-          </thead>
-          <tbody>
-            {PLAN_TIERS.map((t) => {
-              const isCurrent = t.credits === cost.planCapCredits;
-              const isRecommended = cost.recommendedPlan?.name === t.name;
-              return (
-                <tr key={t.name} className="border-b border-line-soft last:border-0">
-                  <td className="py-2 font-medium">{t.name}</td>
-                  <td className="py-2 text-right tabular-nums">{formatCredits(t.credits)}</td>
-                  <td className="py-2 text-right tabular-nums">{formatUsd(t.usd)}/mo</td>
-                  <td className="py-2 text-right tabular-nums">
-                    {formatPct(cost.projectedMonth / t.credits, 0)}
-                  </td>
-                  <td className="py-2">
-                    <div className="flex gap-1">
-                      {isCurrent && <Badge color="blue">current</Badge>}
-                      {isRecommended && <Badge color="green">recommended</Badge>}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <div className="scroll-thin overflow-x-auto" role="region" aria-label="Plan tiers" tabIndex={0}>
+          <table className="data w-full text-sm">
+            <thead className="border-b border-line">
+              <tr>
+                <th className="py-2 text-left">Plan</th>
+                <th className="py-2 text-right">Monthly credits</th>
+                <th className="py-2 text-right">Price</th>
+                <th className="py-2 text-right">Projected use</th>
+                <th className="py-2 text-left"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {PLAN_TIERS.map((t) => {
+                const isCurrent = t.credits === cost.planCapCredits;
+                const isRecommended = cost.recommendedPlan?.name === t.name;
+                return (
+                  <tr key={t.name} className="border-b border-line-soft last:border-0">
+                    <td className="py-2 font-medium">{t.name}</td>
+                    <td className="py-2 text-right tabular-nums">{formatCredits(t.credits)}</td>
+                    <td className="py-2 text-right tabular-nums">{formatUsd(t.usd)}/mo</td>
+                    <td className="py-2 text-right tabular-nums">
+                      {formatPct(cost.projectedMonth / t.credits, 0)}
+                    </td>
+                    <td className="py-2">
+                      <div className="flex gap-1">
+                        {isCurrent && <Badge color="blue">current</Badge>}
+                        {isRecommended && <Badge color="green">recommended</Badge>}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </Card>
     </>
   );
