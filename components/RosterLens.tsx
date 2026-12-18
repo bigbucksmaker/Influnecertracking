@@ -6,6 +6,7 @@ import { Avatar } from "./ui";
 import s from "./RosterLens.module.css";
 
 type Props = {
+  flags?: Map<string, { prior: boolean; keeps: number; replaces: number }>;
   deals: Deal[];
   pool: Deal[];
   people: Map<
@@ -47,6 +48,10 @@ type Sort = keyof typeof columns;
 
 export default function RosterLens({
   deals,
+  flags = new Map<
+    string,
+    { prior: boolean; keeps: number; replaces: number }
+  >(),
   pool,
   people,
   room,
@@ -56,6 +61,7 @@ export default function RosterLens({
   busy,
   tags,
 }: Props) {
+  const [evidenceFilter, signal] = useState("all");
   const [table, setTable] = useState(false);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<Sort>("score");
@@ -85,7 +91,7 @@ export default function RosterLens({
     new Set(
       handles(d)
         .flatMap((h) => people.get(h)?.tags ?? [])
-        .filter((t) => tags.includes(t)),
+        .filter((t) => t !== "Roster" && tags.includes(t)),
     ).size;
   const value = (d: Deal) =>
     ({
@@ -96,7 +102,21 @@ export default function RosterLens({
       name: names(d),
     })[sort];
   const rows = deals
-    .filter((d) => matches(d, query))
+    .filter(
+      (d) =>
+        matches(d, query) &&
+        (evidenceFilter === "all" ||
+          handles(d).some((h) => {
+            const flag = flags.get(h);
+            return evidenceFilter === "influence"
+              ? flag?.prior || flag?.keeps
+              : evidenceFilter === "topic"
+                ? people
+                    .get(h)
+                    ?.tags.some((t) => t !== "Roster" && tags.includes(t))
+                : people.get(h)?.thin;
+          })),
+    )
     .sort((a, b) => {
       const x = value(a),
         y = value(b);
@@ -148,12 +168,13 @@ export default function RosterLens({
   function profile(m: Deal["members"][number], expanded = false) {
     const p = people.get(m.handle);
     const thin = !p || p.thin || !Number.isFinite(p.engagement);
-    const interests = [...(p?.tags ?? [])].sort(
-      (a, b) => Number(tags.includes(b)) - Number(tags.includes(a)),
-    );
+    const signalInfo = flags.get(m.handle);
+    const interests = (p?.tags ?? [])
+      .filter((t) => t !== "Roster")
+      .sort((a, b) => Number(tags.includes(b)) - Number(tags.includes(a)));
     // Only extract aggregate signals; the reason can contain private campaign titles.
     const history = m.reason.match(
-      /^(?:No roster history|\d+ lists · \d+ marked posted · \d+ paid only(?: · \d+ bundled)?)/,
+      /(?:No roster history|\d+ lists · \d+ marked posted · \d+ paid only(?: · \d+ bundled)?)/,
     )?.[0];
     const team = m.reason.match(/(?:^| \/ )(Team [+-]?\d+):/)?.[1];
     const evidence = (
@@ -163,6 +184,17 @@ export default function RosterLens({
             ? "Limited data · engagement unavailable"
             : `Median engagement ${p.engagement.toLocaleString("en-US")}`}{" "}
           · Fit {m.score.toFixed(1)}
+        </div>
+        <div>
+          Topic matches:{" "}
+          {interests.filter((t) => tags.includes(t)).join(", ") ||
+            "None recorded"}
+        </div>
+        <div>
+          Team influence:{" "}
+          {signalInfo
+            ? `${signalInfo.prior ? "Flagged · " : ""}${signalInfo.keeps} keep / ${signalInfo.replaces} replace reviews`
+            : "Not reviewed"}
         </div>
         {history && <div>{history}</div>}
         {team && <div>{team}</div>}
@@ -192,6 +224,9 @@ export default function RosterLens({
             {p?.display && <div>@{m.handle}</div>}
           </div>
         </a>
+        {!expanded && (signalInfo?.prior || !!signalInfo?.keeps) && (
+          <div className={s.meta}>Team influence signal</div>
+        )}
         {expanded ? (
           evidence
         ) : (
@@ -408,6 +443,16 @@ export default function RosterLens({
         />
         <div className={s.actions}>
           <select
+            aria-label="Evidence filter"
+            value={evidenceFilter}
+            onChange={(e) => signal(e.target.value)}
+          >
+            <option value="all">All evidence</option>
+            <option value="influence">Team influence signal</option>
+            <option value="topic">Topic match</option>
+            <option value="thin">Limited data</option>
+          </select>
+          <select
             aria-label="Sort roster by"
             value={sort}
             onChange={(e) => order(e.target.value as Sort)}
@@ -428,8 +473,9 @@ export default function RosterLens({
         </div>
       </div>
       <div className={s.meta}>
-        Fit ranks picks, not predicted results. Bundles show average fit and
-        total cost.{" "}
+        Team influence reflects recorded preferences, not measured reach. Price
+        and topic overlap are separate. Fit ranks picks, not predicted results.
+        Bundles show average fit and total cost.{" "}
         {tags.length ? "✓ marks a brief tag." : "No brief tags selected."}
       </div>
       {!rows.length ? (

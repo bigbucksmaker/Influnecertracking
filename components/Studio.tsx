@@ -20,6 +20,8 @@ import {
   rosterCsv,
   type Roster,
 } from "@/lib/studio-draft";
+import { record, travel, teamEvidence, type Trail } from "@/lib/roster-refine";
+import RefinePicks from "./RefinePicks";
 import StudioVersions from "./StudioVersions";
 import RosterLens from "./RosterLens";
 import {
@@ -237,18 +239,52 @@ export default function Studio({
     historyOn: useHistory,
     parentId: parent,
   };
+  const state = { roster, locked, method, pool, rawPool, category, tags };
+  const [trail, setTrail] = useState<Trail<typeof state>>({
+    back: [],
+    forward: [],
+  });
+  const [editId, bump] = useState(0);
+  function clearTrail() {
+    setTrail({ back: [], forward: [] });
+    bump((n) => n + 1);
+  }
+  function checkpoint() {
+    if (roster) setTrail((t) => record(t, state));
+    bump((n) => n + 1);
+  }
+  function step(undo: boolean) {
+    const move = travel(trail, state, undo);
+    if (!move || busy) return;
+    const v = move.value;
+    setRoster(v.roster);
+    lock(v.locked);
+    choose(v.method);
+    setPool(v.pool);
+    setRawPool(v.rawPool);
+    setCategory(v.category);
+    setTags(v.tags);
+    setTrail(move.trail);
+    bump((n) => n + 1);
+    markChanged();
+    setView("Explore");
+    setQuery("");
+    setSearch("");
+  }
+  const flags = teamEvidence(policy.signals, votes, category);
   const issue = draft ? draftIssue(draft, room) : "";
   function allowDiscard() {
     return (
       !roster ||
       !dirty ||
       window.confirm(
-        "Discard this unsaved draft and its picks? Cancel to keep editing.",
+        "Replace the current unsaved draft? Cancel to keep editing.",
       )
     );
   }
   function resetBrief() {
     if (!allowDiscard()) return false;
+    clearTrail();
     setRoster(null);
     lock(new Set());
     offer([]);
@@ -271,6 +307,7 @@ export default function Studio({
       setMsg("Unlock that agreement before removing or replacing it.");
       return;
     }
+    checkpoint();
     setRoster({ ...roster, deals });
     markChanged();
   }
@@ -310,6 +347,7 @@ export default function Studio({
     for (const h of pins)
       if (remove) next.delete(h);
       else next.add(h);
+    checkpoint();
     lock(next);
     markChanged();
   }
@@ -356,9 +394,17 @@ export default function Studio({
         }),
       });
       const data = await r.json();
-      if (!r.ok) throw Error(data.error || "Research unavailable.");
+      if (!r.ok)
+        throw Error(
+          (data.error || "Research unavailable.") +
+            (data.code ? ` (${data.code})` : ""),
+        );
       found(data);
-      setMsg("Review the excerpts before applying the suggested audience.");
+      setMsg(
+        data.audience
+          ? "Review the excerpts before applying the suggested audience."
+          : "Product excerpt verified. Check the audience manually.",
+      );
     } catch (e) {
       setMsg(message(e) + " You can still build without research.");
     } finally {
@@ -411,6 +457,7 @@ export default function Studio({
           `Check current rates or availability for ${changed.map((d) => "@" + d.members[0].handle).join(", ")}. This snapshot remains read-only.`,
         );
       if (!allowDiscard()) return;
+      clearTrail();
       setClient(v.client);
       setUrl(v.domain);
       setCategory(v.category);
@@ -528,6 +575,7 @@ export default function Studio({
       const result = build(options, method, selected),
         deals = result.deals;
       offer([]);
+      checkpoint();
       setRawPool(options);
       setView("Explore");
       setQuery("");
@@ -793,7 +841,12 @@ export default function Studio({
                         {research.source} ↗
                       </a>
                       <p>Product: “{research.summary}”</p>
-                      <p>Audience: “{research.audience}”</p>
+                      <p>
+                        Audience:{" "}
+                        {research.audience
+                          ? `“${research.audience}”`
+                          : "Not stated clearly. Review topic choices manually."}
+                      </p>
                       <strong>
                         {research.category} · {research.tags.join(" · ")}
                       </strong>
@@ -1022,22 +1075,22 @@ export default function Studio({
                 </label>
                 <p>
                   {roster
-                    ? "Compare strategies below. Locked agreements stay together on rebuild."
+                    ? "Refine below for the fewest changes. Regenerate to reconsider all unlocked picks."
                     : "Proven keeps the default ranking. Balanced and Audience fit add increasing weight to matching topics."}
                 </p>
                 <button
                   className={styles.build}
-                  onClick={() => generate(!applied)}
+                  onClick={() => generate(!roster && !applied)}
                 >
                   {busy
                     ? "Working…"
-                    : applied
-                      ? "Build with reviewed topics →"
-                      : roster
-                        ? "Rebuild unlocked picks →"
+                    : roster
+                      ? "Regenerate unlocked picks →"
+                      : applied
+                        ? "Build with reviewed topics →"
                         : "Build roster →"}
                 </button>
-                {!applied && (
+                {!applied && !roster && (
                   <button onClick={() => generate(false)}>
                     Build with current settings
                   </button>
@@ -1094,6 +1147,20 @@ export default function Studio({
                   {usd(other)} · Gross profit {usd(profit)}
                 </p>
               )}
+              <RefinePicks
+                key={`${editId}:${tier.fee}:${other}:${margin}`}
+                deals={ds}
+                pool={pool}
+                locked={locked}
+                tier={tier}
+                room={room}
+                busy={busy || !termsOk}
+                apply={editPicks}
+                undo={!busy && trail.back.length ? () => step(true) : undefined}
+                redo={
+                  !busy && trail.forward.length ? () => step(false) : undefined
+                }
+              />
               {dirty && <p>Unsaved draft · Changes are local until saved.</p>}
               {issue && (
                 <p role="alert">
@@ -1149,6 +1216,7 @@ export default function Studio({
                   deals={ds}
                   pool={pool}
                   people={people}
+                  flags={flags}
                   room={room}
                   locked={locked}
                   busy={busy || !termsOk}
@@ -1188,6 +1256,25 @@ export default function Studio({
                           {usd(spend(v.deals))} · {added.length} added ·{" "}
                           {dropped.length} removed
                         </summary>
+                        <p>
+                          {
+                            next.filter(
+                              (h) => flags.get(h)?.prior || flags.get(h)?.keeps,
+                            ).length
+                          }{" "}
+                          with a team influence signal ·{" "}
+                          {
+                            next.filter((h) =>
+                              people
+                                .get(h)
+                                ?.tags.some(
+                                  (t) => t !== "Roster" && tags.includes(t),
+                                ),
+                            ).length
+                          }{" "}
+                          with a matching topic. Neither indicates measured
+                          reach.
+                        </p>
                         <p>
                           Added:{" "}
                           {added.map((h) => "@" + h).join(", ") || "None"}
@@ -1281,6 +1368,7 @@ export default function Studio({
               {model && termsOk && (
                 <div hidden={view !== "Pairings"}>
                   <RosterCompanions
+                    key={editId}
                     history={history}
                     chosen={ds}
                     pool={pool}
