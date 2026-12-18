@@ -121,7 +121,7 @@ export async function POST(req: Request) {
       const parsed = draft.safeParse(body.snapshot);
       if (!parsed.success) return bad();
       const s = parsed.data;
-      const policy = settings();
+      const policy = await settings();
       const allowed = policy?.tiers.find((t) => t.name === s.tier.name);
       if (
         !policy ||

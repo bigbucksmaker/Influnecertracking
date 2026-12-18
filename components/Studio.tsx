@@ -494,6 +494,22 @@ export default function Studio({
                     ))}
                   </select>
                 </label>
+                {policy.agreements?.map((a) => (
+                  <button
+                    type="button"
+                    key={a.handles[0]}
+                    onClick={() => {
+                      setDraft(null);
+                      setContracts((old) =>
+                        [old, `${a.rate} ${a.handles.join(" ")}`]
+                          .filter(Boolean)
+                          .join("\n"),
+                      );
+                    }}
+                  >
+                    Add {a.vendor} · {a.handles.length} accounts · {usd(a.rate)}
+                  </button>
+                ))}
                 <label>
                   One agreement per line: total USD followed by all handles
                   <textarea

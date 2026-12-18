@@ -3,16 +3,16 @@
   margin: auto;
   font-size: 14px;
   font-variant-numeric: tabular-nums;
-  --ink: #f0efff;
-  --edge: #343447;
+  --ink: #111111;
+  --edge: #e0e0e0;
   color: var(--ink);
 }
 .root section {
-  background: #15161f;
+  background: #ffffff;
   border: 1px solid var(--edge);
   padding: clamp(14px, 3vw, 30px);
   margin: 18px 0;
-  border-radius: 18px;
+  border-radius: 12px;
 }
 .root h1 {
   font-size: 28px;
@@ -23,7 +23,7 @@
 .root h2 {
   font-size: 23px;
   letter-spacing: -0.025em;
-  margin-top: 18px;
+  margin-top: 12px;
 }
 .root h3,
 .root summary {
@@ -35,7 +35,7 @@
   cursor: pointer;
 }
 .root p {
-  color: #bbbcd0;
+  color: #535353;
   margin: 8px 0;
   overflow-wrap: anywhere;
 }
@@ -50,7 +50,7 @@
   flex: 1;
   display: block;
   min-width: 135px;
-  color: #cacbdd;
+  color: #333333;
   margin: 8px 0;
 }
 .root input,
@@ -60,12 +60,12 @@
   display: block;
   border: 1px solid var(--edge);
   border-radius: 9px;
-  background: #20212c;
+  background: #fcfcfc;
   color: var(--ink);
   padding: 10px 13px;
   margin: 5px 0;
   max-width: 100%;
-  accent-color: #9984ff;
+  accent-color: #171717;
 }
 .root label > * {
   width: 100%;
@@ -81,7 +81,8 @@
 .root button:hover,
 .root button[aria-pressed="true"],
 .line button:first-child {
-  background: #6351c9;
+  background: #171717;
+  color: white;
 }
 .line,
 .row,
@@ -112,11 +113,12 @@
   height: 15px;
 }
 .bar meter::-webkit-meter-optimum-value {
-  background: #a996ff;
+  background: #171717;
+  color: white;
 }
 .root [role="alert"] {
-  color: #ffcd85;
+  color: #874d00;
 }
 .root [role="status"] {
-  color: #89e1ca;
+  color: #086448;
 }

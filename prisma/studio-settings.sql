@@ -1,0 +1,6 @@
+CREATE TABLE "StudioPolicyRevision" (
+  "version" INTEGER NOT NULL PRIMARY KEY,
+  "payload" TEXT NOT NULL,
+  "author" TEXT NOT NULL,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

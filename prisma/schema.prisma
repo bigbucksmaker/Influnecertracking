@@ -434,3 +434,11 @@ model StudioDecision {
   @@unique([planId, reviewer, handle])
   @@index([updatedAt])
 }
+
+/// Immutable workspace policy history; revision numbers provide optimistic locking.
+model StudioPolicyRevision {
+  version Int @id
+  payload String @db.Text
+  author String
+  createdAt DateTime @default(now())
+}

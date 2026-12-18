@@ -13,6 +13,7 @@ export type Policy = {
   signals: Record<string, string>;
   hardware: string[];
   shared: string[];
+  agreements?: (Bundle & { vendor: string })[];
 };
 export type Creator = {
   handle: string;
