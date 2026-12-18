@@ -124,6 +124,7 @@ model Post {
 /// price-free; placement prices feed the economics read-outs (spend, actual
 /// CPM, cost per engagement) computed alongside them.
 model Campaign {
+  execution CampaignExecution?
   id        String    @id @default(cuid())
   name      String
   client    String
@@ -412,6 +413,7 @@ model AppSettings {
 
 /// Private, immutable planning snapshots. Never exposed by share routes.
 model StudioPlan {
+  execution CampaignExecution?
   id String @id @default(cuid())
   author String
   createdAt DateTime @default(now())
@@ -441,4 +443,29 @@ model StudioPolicyRevision {
   payload String @db.Text
   author String
   createdAt DateTime @default(now())
+}
+
+/// Only server commands can update board. Original plan terms stay frozen.
+model CampaignExecution {
+  campaignId String @id
+  campaign Campaign @relation(fields:[campaignId],references:[id],onDelete:Restrict)
+  planId String @unique
+  plan StudioPlan @relation(fields:[planId],references:[id],onDelete:Restrict)
+  snapshot String @db.Text
+  zone String
+  board String @db.Text
+  revision Int @default(1)
+  events ExecutionEvent[]
+  updatedAt DateTime @updatedAt
+  @@index([updatedAt])
+}
+model ExecutionEvent {
+  campaignId String
+  execution CampaignExecution @relation(fields:[campaignId],references:[campaignId],onDelete:Restrict)
+  revision Int
+  actor String
+  summary String @db.Text
+  payload String @db.Text
+  at DateTime @default(now())
+  @@id([campaignId,revision])
 }
