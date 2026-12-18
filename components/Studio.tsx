@@ -13,6 +13,7 @@ import {
   type Snapshot,
   type Deal,
 } from "@/lib/studio";
+import RosterCompanions from "./RosterCompanions";
 import styles from "./Studio.module.css";
 type Plan = {
   snapshot: Snapshot;
@@ -679,6 +680,22 @@ export default function Studio({
                     );
                   })}
                 </div>
+              )}
+              {model && (
+                <RosterCompanions
+                  history={history}
+                  chosen={ds}
+                  pool={pool}
+                  room={room}
+                  limit={tier.max}
+                  fee={tier.fee}
+                  fixed={tier.repost + other}
+                  busy={busy}
+                  onChange={(next) => {
+                    setDraft({ ...draft, deals: next });
+                    setMsg("Draft changed. Save a new snapshot to keep it.");
+                  }}
+                />
               )}
               {n < tier.min && (
                 <p role="alert">
