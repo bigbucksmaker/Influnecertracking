@@ -1,5 +1,6 @@
 "use client";
 
+import { sessions } from "@/lib/session-evidence";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -37,6 +38,8 @@ export function LiveTrackersManager({
       setErr("Paste the launch post's URL or id.");
       return;
     }
+    if(previous?.status==='live'){router.push(`/live/${previous.id}`);return}
+    if(previous&&!window.confirm('This post already has a tracking history. Start a separate session? Earlier readings will be preserved.'))return;
     setBusy(true);
     setErr(null);
     try {
@@ -62,15 +65,17 @@ export function LiveTrackersManager({
     }
   }
 
-  const liveOnes = trackers.filter((t) => t.status === "live");
-  const stopped = trackers.filter((t) => t.status !== "live");
+  const groups=sessions(trackers);
+  const liveOnes=groups.filter(([t])=>t.status==='live'),stopped=groups.filter(([t])=>t.status!=='live');
+  const postId=tweet.trim().match(/(?:^|status(?:es)?\/)([0-9]+)(?:[/?#]|$)/)?.[1];
+  const previous=groups.find(([t])=>t.post.id===postId)?.[0];
 
   return (
     <div className="space-y-5">
       {/* Start form */}
       <details className="createPanel" open={trackers.length===0}><summary>Track a launch post</summary>
         <p className="mt-1 text-xs text-subtle">
-          Paste the post the moment it goes live. Minute-by-minute snapshots, pace, and the
+          Paste the post the moment it goes live. Track readings, pace and the
           quote-tweet amplification feed — auto-stops after the window below so credits stay capped.
         </p>
         <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -111,9 +116,10 @@ export function LiveTrackersManager({
             disabled={busy}
             className="rounded-lg bg-accent px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-accent-600 disabled:opacity-60"
           >
-            {busy ? "Starting…" : "▶ Go live"}
+            {busy ? "Starting…" : previous?.status==="live"?"Open live session":"Start session"}
           </button>
         </div>
+        {previous&&<Link href={`/live/${previous.id}`} className="block mt-2 text-sm underline">Open existing session for this post →</Link>}
         {err && <p className="mt-2 text-sm text-neg">{err}</p>}
       </details>
 
@@ -122,8 +128,8 @@ export function LiveTrackersManager({
         <div>
           <h2 className="mb-2 text-xs font-medium uppercase tracking-[0.08em] text-subtle">Live now</h2>
           <div className="grid gap-4 lg:grid-cols-2">
-            {liveOnes.map((t) => (
-              <TrackerCard key={t.id} t={t} />
+            {liveOnes.map((g) => (
+              <SessionGroup key={g[0].post.id} group={g} />
             ))}
           </div>
         </div>
@@ -132,10 +138,10 @@ export function LiveTrackersManager({
       {/* History */}
       {stopped.length > 0 && (
         <div>
-          <h2 className="mb-2 text-xs font-medium uppercase tracking-[0.08em] text-subtle">Past trackers</h2>
+          <h2 className="mb-2 text-xs font-medium uppercase tracking-[0.08em] text-subtle">Past launches</h2>
           <div className="grid gap-4 lg:grid-cols-2">
-            {stopped.map((t) => (
-              <TrackerCard key={t.id} t={t} />
+            {stopped.map((g) => (
+              <SessionGroup key={g[0].post.id} group={g} />
             ))}
           </div>
         </div>
@@ -150,6 +156,13 @@ export function LiveTrackersManager({
   );
 }
 
+const utc=(s:string)=>new Date(s).toISOString().slice(0,16).replace('T',' ');
+function SessionGroup({group}:{group:LiveTrackerSummary[]}){
+ const t=group[0];
+ return <div className="min-w-0 space-y-2">{group.length>1&&<p className="text-xs text-muted">{group.length} sessions · {t.uniqueAcrossSessions??'—'} unique quote posts across sessions</p>}
+ <TrackerCard t={t}/>
+ {group.length>1&&<details><summary className="text-sm cursor-pointer">Other sessions ({group.length-1})</summary>{group.slice(1).map(x=><TrackerCard key={x.id} t={x}/>)}</details>}</div>
+}
 function TrackerCard({ t }: { t: LiveTrackerSummary }) {
   const live = t.status === "live";
   return (
@@ -175,7 +188,7 @@ function TrackerCard({ t }: { t: LiveTrackerSummary }) {
           <Avatar src={t.post.author.profilePicture} alt={t.post.author.username} size={18} />
           <span className="line-clamp-1 text-muted">{t.post.text || `@${t.post.author.username}'s post`}</span>
         </div>
-        <div className="mt-3 flex items-center gap-5 font-mono text-sm tabular-nums">
+        <div className="mt-3 flex flex-wrap items-center gap-3 font-mono text-sm tabular-nums">
           <span className="text-fg">
             {formatNumber(t.latest?.views ?? null)} <span className="text-[10px] text-subtle">views</span>
           </span>
@@ -186,9 +199,10 @@ function TrackerCard({ t }: { t: LiveTrackerSummary }) {
             {t.quoteCount} <span className="text-[10px] text-subtle">QTs</span>
           </span>
           <span className="text-money-400">
-            {t.rosterQuoteCount} <span className="text-[10px] text-subtle">roster</span>
+            {t.rosterQuoteCount} <span className="text-[10px] text-subtle">list matches</span>
           </span>
         </div>
+        <p className="mt-2 text-xs text-muted">{utc(t.startedAt)} to {t.stoppedAt?utc(t.stoppedAt):live?'now':'unknown'} UTC</p>
       </Card>
     </Link>
   );

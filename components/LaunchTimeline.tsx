@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import type { LiveQuoteView, LiveSeriesPoint } from "@/lib/live";
+import type { EventRow, Reading } from "@/lib/launch-window";
 import { launchWindow } from "@/lib/launch-window";
 import { formatNumber } from "@/lib/format";
 import css from "./LaunchTimeline.module.css";
@@ -16,8 +16,8 @@ export function LaunchTimeline({
   onRange,
   truncated,
 }: {
-  series: LiveSeriesPoint[];
-  quotes: LiveQuoteView[];
+  series: Reading[];
+  quotes: EventRow[];
   interval: number;
   limited: boolean;
   range: number | null;
@@ -36,6 +36,7 @@ export function LaunchTimeline({
   const events = bins.map((b) =>
     b.events.filter((q) => !matches || q.isRoster),
   );
+  const inRange=bins.reduce((n,x)=>n+x.events.length,0);
   const peak = Math.max(1, ...events.map((e) => e.length));
   const chosen =
       focus == null ? bins.length - 1 : Math.min(focus, bins.length - 1),
@@ -86,6 +87,8 @@ export function LaunchTimeline({
             </span>
           </div>
           <p>
+            {inRange} of {quotes.length} quote posts published between the displayed readings · {quotes.length-inRange} outside or undated{matches?` · ${events.flat().length} list matches shown`:''}
+          </p><p>
             Average {unit} per minute · scale 0 to{" "}
             {formatNumber(Math.ceil(ceiling))}
           </p>
@@ -182,10 +185,10 @@ export function LaunchTimeline({
                 <b>{b.samples}</b>readings
               </div>
               <div>
-                <b>{b.events.length}</b>quote posts
+                <b>{picked.length}</b>quote posts
               </div>
               <div>
-                <b>{new Set(b.events.map((q) => q.authorUsername)).size}</b>
+                <b>{new Set(picked.map((q) => q.authorUsername.toLowerCase())).size}</b>
                 distinct authors
               </div>
             </div>
@@ -223,7 +226,7 @@ export function LaunchTimeline({
             Quote markers use publication time; view counts are the latest
             observed, not incremental reach.
             {limited
-              ? " Timeline limited to the newest 300 discovered quotes."
+              ? " Partial timeline: not all records available."
               : ""}
           </p>
         </>

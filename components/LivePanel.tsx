@@ -295,7 +295,7 @@ export function LivePanel({ initial, publicToken }: { initial: LivePayload; publ
             {refreshing ? "refreshing" : live ? `auto ${tracker.intervalSec}s` : "paused"}
           </span>
           {!isPublic && (
-            <div className="flex overflow-hidden rounded-lg border border-line text-[11px]" title="How often the server fetches fresh metrics. Sub-minute cadences need the panel open — the fallback cron ticks once a minute.">
+            <div className="flex overflow-hidden rounded-lg border border-line text-[11px]" title="How often the server fetches fresh metrics. Keep this tab visible for frequent readings. Background collection is scheduled every ten minutes where enabled.">
               {[
                 { sec: 5, label: "5s" },
                 { sec: 30, label: "30s" },
@@ -329,7 +329,7 @@ export function LivePanel({ initial, publicToken }: { initial: LivePayload; publ
                 onClick={generateReport}
                 disabled={reporting}
                 className="rounded-lg border border-accent/40 bg-accent-soft px-3 py-1.5 text-sm font-medium text-accent-400 transition-colors hover:bg-accent-soft disabled:opacity-60"
-                title="Analyse the window so far: pace inflections attributed per quote tweet, amplifier track records, and a written recap. On demand only."
+                title="Summarise recorded changes and observed quote activity, without assigning delivery."
               >
                 {reporting ? "Analysing…" : "⚡ Generate report"}
               </button>
@@ -434,12 +434,12 @@ export function LivePanel({ initial, publicToken }: { initial: LivePayload; publ
 
       <Card className="p-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="font-semibold">Quote activity</h2><span className="text-xs text-subtle">{latest?`Last sample ${hhmm(latest.t)} UTC`:'No sample yet'} · {data.truncated?'Latest 2,000 samples':`${series.length} samples`}</span></div>
-        <p className="mt-2 text-sm">{quoteTotals.count} discovered · {latest?.quotes??'Unknown'} reported by X</p>
+        <p className="mt-2 text-sm">{quoteTotals.count} found this session · {latest?.quotes??'Unknown'} reported for the post by X</p>
         {quoteTotals.totalViews>0&&<><div className="my-3 h-2 overflow-hidden rounded-full bg-surface-3"><div className="h-full bg-money" style={{width:`${100*quoteTotals.rosterViews/quoteTotals.totalViews}%`}}/></div><p className="text-sm">List matches: {formatNumber(quoteTotals.rosterViews)} of {formatNumber(quoteTotals.totalViews)} observed quote views ({Math.round(100*quoteTotals.rosterViews/quoteTotals.totalViews)}%)</p></>}
-        <p className="mt-2 text-xs text-subtle">Matches use linked shortlists or the watchlist, not confirmed bookings. Quote views can overlap and do not count toward the main post. Discovery may be incomplete.</p>
+        <p className="mt-2 text-xs text-subtle">Matches use linked shortlists or the watchlist, not confirmed bookings. The X counter covers the whole post, not just this session. Counts can overlap; do not add quote views to the main total. Discovery may be incomplete.</p>
         {series.length>1&&viewsPace5==null&&<p className="mt-2 text-xs text-warn">Not enough recent samples for a five-minute pace.</p>}
       </Card>
-      <LaunchTimeline series={visSeries} quotes={quotes} range={rangeMin} onRange={setRangeMin} limited={quoteTotals.count>quotes.length} interval={tracker.intervalSec} truncated={!!data.truncated}/>
+      <LaunchTimeline series={visSeries} quotes={data.timeline??quotes} range={rangeMin} onRange={setRangeMin} limited={!data.timeline&&quoteTotals.count>quotes.length} interval={tracker.intervalSec} truncated={!!data.truncated}/>
 
       {/* Cumulative charts */}
       <div className="grid gap-4 lg:grid-cols-2">
@@ -503,7 +503,7 @@ export function LivePanel({ initial, publicToken }: { initial: LivePayload; publ
         </div>
         {quotes.length === 0 ? (
           <p className="px-5 py-8 text-center text-sm text-subtle">
-            No quote tweets discovered yet. They appear here as the roster starts amplifying.
+            No quote tweets discovered yet. Check the last successful discovery time.
           </p>
         ) : (
           <ul className="divide-y divide-line-soft">
