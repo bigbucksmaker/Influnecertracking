@@ -1,9 +1,15 @@
 import { z } from "zod";
+import { prisma } from "@/lib/db";
 const amount = z.number().int().min(0).max(10000000);
 const seats = z.number().int().min(1).max(200);
+const handle = z
+  .string()
+  .regex(/^[a-z0-9_]{1,15}$/)
+  .refine((h) => !["constructor", "prototype", "__proto__"].includes(h));
+const label = z.string().trim().min(1).max(20);
 export const tier = z
   .object({
-    name: z.string().min(1).max(20),
+    name: label,
     fee: amount.positive(),
     repost: amount,
     min: seats,
@@ -12,24 +18,69 @@ export const tier = z
     high: amount.optional(),
   })
   .refine((t) => t.min <= t.aim && t.aim <= t.max);
-export function settings() {
-  try {
-    return z
-      .object({
-        margins: z
-          .object({
-            min: z.number().int().min(0),
-            max: z.number().int().max(100),
-            initial: z.number().int(),
-          })
-          .refine((m) => m.min <= m.initial && m.initial <= m.max),
-        tiers: z.array(tier).min(1),
-        signals: z.record(z.string()),
-        shared: z.array(z.string()),
-        hardware: z.array(z.string()),
-      })
-      .parse(JSON.parse(process.env.STUDIO_POLICY_JSON || ""));
-  } catch {
-    return null;
-  }
+const pct = z.number().int().min(0).max(100);
+export const schema = z
+  .object({
+    margins: z
+      .object({ min: pct, max: pct, initial: pct })
+      .refine(
+        (m) => m.min <= m.initial && m.initial <= m.max,
+        "Check margin range",
+      ),
+    tiers: z
+      .array(tier)
+      .min(1)
+      .max(50)
+      .refine(
+        (a) =>
+          new Set(a.map((t) => t.name.toLowerCase())).size === a.length &&
+          a.every(
+            (t) => t.repost < t.fee && (t.high == null || t.high >= t.fee),
+          ),
+        "Use unique labels, a fee above repost cost and a valid upper fee",
+      ),
+    signals: z.record(handle, z.string().trim().min(1).max(200)),
+    hardware: z.array(handle).max(2000),
+    shared: z.array(handle).max(2000),
+    agreements: z
+      .array(
+        z.object({
+          vendor: z.string().trim().min(1).max(80),
+          rate: amount.positive().max(1000000),
+          handles: z.array(handle).min(2).max(200),
+        }),
+      )
+      .max(200)
+      .default([])
+      .refine((a) => {
+        const all = a.flatMap((b) => b.handles);
+        return new Set(all).size === all.length;
+      }, "One agreement per handle"),
+  })
+  .strict();
+export function isAdmin(email: string) {
+  return (process.env.STUDIO_ADMIN_EMAILS || "")
+    .split(",")
+    .map((x) => x.trim().toLowerCase())
+    .filter(Boolean)
+    .includes(email.toLowerCase());
+}
+export async function workspace() {
+  const latest = await prisma.studioPolicyRevision.findFirst({
+    orderBy: { version: "desc" },
+  });
+  if (latest)
+    return {
+      version: latest.version,
+      policy: schema.parse(JSON.parse(latest.payload)),
+    };
+  return {
+    version: 0,
+    policy: process.env.STUDIO_POLICY_JSON
+      ? schema.parse(JSON.parse(process.env.STUDIO_POLICY_JSON))
+      : null,
+  };
+}
+export async function settings() {
+  return (await workspace()).policy;
 }
