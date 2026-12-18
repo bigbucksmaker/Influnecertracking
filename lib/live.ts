@@ -1,3 +1,4 @@
+import {sessions,uniqueByPost} from "./session-evidence";
 import { bounds, recent } from "./observation";
 // ---------------------------------------------------------------------------
 // Live post tracking — the launch-day panel.
@@ -64,6 +65,7 @@ export interface LiveQuoteView {
 }
 
 export interface LiveTrackerSummary {
+  uniqueAcrossSessions?: number;
   id: string;
   label: string | null;
   status: string;
@@ -91,6 +93,7 @@ export interface LivePayload {
   tracker: LiveTrackerSummary;
   series: LiveSeriesPoint[];
   quotes: LiveQuoteView[];
+  timeline?: import('./launch-window').EventRow[];
   truncated?:boolean;
   quoteCheckedAt?:string|null;
   quoteTotals: {
@@ -217,7 +220,9 @@ export async function getTrackerPayloadByToken(token: string): Promise<LivePaylo
     where: { shareToken: token },
     select: { id: true },
   });
-  return t ? getTrackerPayload(t.id) : null;
+  const result=t ? await getTrackerPayload(t.id) : null;
+  if(result) delete result.timeline; // Shared links retain their existing detail limit.
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -604,6 +609,13 @@ export async function listTrackers(campaignId?: string): Promise<LiveTrackerSumm
     ]);
     out.push(summarize(t, latestSnap ? toPoint(latestSnap) : null, quoteCount, rosterQuoteCount));
   }
+  const repeated=sessions(out).filter(g=>g.length>1).flat();
+  if(repeated.length){
+    const ids=new Map(repeated.map(t=>[t.id,t.post.id] as const));
+    const quotes=await prisma.liveQuote.findMany({where:{trackerId:{in:[...ids.keys()]}},select:{trackerId:true,tweetId:true}});
+    const counts=uniqueByPost(quotes,ids);
+    for(const t of repeated)t.uniqueAcrossSessions=counts.get(t.post.id)??0;
+  }
   return out;
 }
 
@@ -614,7 +626,7 @@ export async function getTrackerPayload(id: string): Promise<LivePayload | null>
   })) as TrackerWithRels | null;
   if (!t) return null;
 
-  const [newest, quotes, totals] = await Promise.all([
+  const [newest, quotes, events] = await Promise.all([
     prisma.postSnapshot.findMany({
       where: { postId: t.postId, capturedAt: bounds(t.startedAt,t.stoppedAt) },
       orderBy: { capturedAt: "desc" },
@@ -625,12 +637,12 @@ export async function getTrackerPayload(id: string): Promise<LivePayload | null>
       orderBy: { postedAt: "desc" },
       take: 300,
     }),
-    prisma.liveQuote.groupBy({by:['isRoster'],where:{trackerId:id},_count:{_all:true},_sum:{views:true,engagements:true}}),
+    prisma.liveQuote.findMany({where:{trackerId:id},select:{postedAt:true,tweetId:true,authorUsername:true,isRoster:true,views:true,engagements:true}}),
   ]);
   const {points:snapsRaw,truncated}=recent(newest,2000);
-  const count=totals.reduce((sum,row)=>sum+row._count._all,0);
-  const matched=totals.find(row=>row.isRoster);
-  const rosterCount=matched?._count._all??0;
+  // Read compact event fields for the full timeline, independently of the text feed cap.
+  const timeline=events.map(({postedAt,tweetId,authorUsername,isRoster,views})=>({postedAt:postedAt.toISOString(),tweetId,authorUsername,isRoster,views}));
+  const count=events.length, matched=events.filter(q=>q.isRoster),rosterCount=matched.length;
 
   // Display-side glitch filter: protects charts from any bad rows stored
   // before the ingest guard existed (views never legitimately halve).
@@ -658,9 +670,9 @@ export async function getTrackerPayload(id: string): Promise<LivePayload | null>
   }));
 
   return {
-    tracker: summarize(t,latest,count,rosterCount),series,quotes:quoteViews,truncated,quoteCheckedAt:t.lastQuoteCheckAt?.toISOString()??null,
-    quoteTotals:{count,rosterCount,rosterViews:matched?._sum.views??0,
-      totalViews: totals.reduce((s,row)=>s+(row._sum.views??0),0),
-      totalEngagements:totals.reduce((s,row)=>s+(row._sum.engagements??0),0)}
+    tracker: summarize(t,latest,count,rosterCount),series,timeline,quotes:quoteViews,truncated,quoteCheckedAt:t.lastQuoteCheckAt?.toISOString()??null,
+    quoteTotals:{count,rosterCount,rosterViews:matched.reduce((n,q)=>n+q.views,0),
+      totalViews: events.reduce((s,row)=>s+row.views,0),
+      totalEngagements:events.reduce((s,row)=>s+row.engagements,0)}
   };
 }
