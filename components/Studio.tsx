@@ -13,6 +13,14 @@ import {
   type Snapshot,
   type Deal,
 } from "@/lib/studio";
+import {
+  DEFAULT_RESERVE,
+  priceDraft,
+  validTerms,
+  draftIssue,
+  rosterCsv,
+  type Roster,
+} from "@/lib/studio-draft";
 import { Avatar } from "./ui";
 import RosterCompanions from "./RosterCompanions";
 import styles from "./Studio.module.css";
@@ -180,12 +188,13 @@ export default function Studio({
   const [client, setClient] = useState(""),
     [url, setUrl] = useState(""),
     [tier, setTier] = useState(policy.tiers[0]),
-    [other, setOther] = useState(0),
+    [other, setOther] = useState(DEFAULT_RESERVE),
     [margin, setMargin] = useState(policy.margins.initial),
     [category, setCategory] = useState("Other"),
     [tags, setTags] = useState<string[]>([]),
     [contracts, setContracts] = useState("");
-  const [draft, setDraft] = useState<Snapshot | null>(null),
+  const [roster, setRoster] = useState<Roster | null>(null),
+    [dirty, setDirty] = useState(false),
     [pool, setPool] = useState<Deal[]>([]),
     [search, setSearch] = useState("");
   const [reference, setReference] = useState("");
@@ -193,6 +202,34 @@ export default function Studio({
   const history = policy.history ?? [];
   const choices = Array.from(new Set(creators.flatMap((c) => c.tags))).sort();
   const room = budget(tier, margin, other);
+  const termsOk = validTerms(tier, margin, other);
+  const draft = roster && priceDraft(roster, tier, margin, other);
+  const issue = draft ? draftIssue(draft, room) : "";
+  function allowDiscard() {
+    return (
+      !roster ||
+      !dirty ||
+      window.confirm(
+        "Discard this unsaved draft and its picks? Cancel to keep editing.",
+      )
+    );
+  }
+  function resetBrief() {
+    if (!allowDiscard()) return false;
+    setRoster(null);
+    setDirty(false);
+    setMsg("");
+    return true;
+  }
+  function markChanged() {
+    setDirty(!!roster);
+    setMsg("");
+  }
+  function editPicks(deals: Deal[]) {
+    if (!roster || busy) return;
+    setRoster({ ...roster, deals });
+    markChanged();
+  }
   const refresh = async (before = "") => {
     const x = await call(undefined, before);
     setVotes(x.decisions);
@@ -214,6 +251,8 @@ export default function Studio({
       !client.trim() ||
       !["http:", "https:"].includes(parsed.protocol) ||
       !parsed.hostname.includes(".") ||
+      parsed.hostname.length > 253 ||
+      !/^[a-z0-9.-]+$/i.test(parsed.hostname) ||
       parsed.username ||
       parsed.password
     )
@@ -226,17 +265,14 @@ export default function Studio({
     try {
       const input = brief();
       if (
-        !Number.isSafeInteger(tier.fee) ||
-        tier.fee <= 0 ||
-        tier.fee > 10000000 ||
-        !Number.isSafeInteger(other) ||
-        other < 0 ||
+        !termsOk ||
         room <= 0 ||
         !Number.isInteger(tier.aim) ||
         tier.aim < tier.min ||
         tier.aim > tier.max
       )
         throw Error("Check the fee, costs and seat target.");
+      if (!allowDiscard()) return;
       let cat = category,
         selected = tags;
       if (ai) {
@@ -248,8 +284,7 @@ export default function Studio({
           });
           cat = x.category;
           selected = x.tags;
-          setCategory(cat);
-          setTags(selected);
+
           setMsg(
             "Inferred from name and domain only. Check category and tags.",
           );
@@ -282,7 +317,10 @@ export default function Studio({
       setView("Roster");
       setQuery("");
       setPool(options);
-      setDraft({ ...input, tier, category: cat, margin, other, deals });
+      setCategory(cat);
+      setTags(selected);
+      setRoster({ ...input, category: cat, deals });
+      setDirty(true);
       setSearch("");
       requestAnimationFrame(() =>
         document.getElementById("draft-summary")?.focus(),
@@ -294,9 +332,11 @@ export default function Studio({
     }
   }
   async function save() {
+    if (busy || !draft || issue) return;
     setBusy(true);
     try {
       await call({ action: "save", snapshot: draft });
+      setDirty(false);
       setMsg("Saved a snapshot. Review is optional.");
       await refresh();
     } catch (e) {
@@ -305,17 +345,25 @@ export default function Studio({
       setBusy(false);
     }
   }
-  function download() {
+  function download(format: "json" | "csv") {
+    if (busy || !draft || issue) return;
     const a = document.createElement("a");
+    const csv = format === "csv";
     a.href = URL.createObjectURL(
-      new Blob([JSON.stringify(draft, null, 2)], { type: "application/json" }),
+      new Blob(
+        [csv ? rosterCsv(draft, room) : JSON.stringify(draft, null, 2)],
+        {
+          type: csv ? "text/csv;charset=utf-8" : "application/json",
+        },
+      ),
     );
-    a.download = "campaign-draft.json";
+    a.download = `campaign-draft.${format}`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
   const ds = draft?.deals ?? [],
     cost = spend(ds),
+    profit = tier.fee - tier.repost - other - cost,
     n = count(ds),
     selectedHandles = new Set(
       ds.flatMap((d) => d.members.map((m) => m.handle)),
@@ -429,13 +477,7 @@ export default function Studio({
       ) : (
         <>
           <section className={styles.builder}>
-            <fieldset
-              disabled={busy}
-              onChange={() => {
-                setDraft(null);
-                setMsg("");
-              }}
-            >
+            <fieldset disabled={busy}>
               <div className={styles.brief}>
                 <h2>Campaign brief</h2>
                 <p>
@@ -449,7 +491,9 @@ export default function Studio({
                       placeholder="Company name"
                       value={client}
                       maxLength={120}
-                      onChange={(e) => setClient(e.target.value)}
+                      onChange={(e) =>
+                        resetBrief() && setClient(e.target.value)
+                      }
                     />
                   </label>
                   <label>
@@ -457,7 +501,7 @@ export default function Studio({
                     <input
                       value={url}
                       placeholder="example.com"
-                      onChange={(e) => setUrl(e.target.value)}
+                      onChange={(e) => resetBrief() && setUrl(e.target.value)}
                     />
                   </label>
                   <label>
@@ -465,6 +509,7 @@ export default function Studio({
                     <select
                       value={tier.name}
                       onChange={(e) =>
+                        resetBrief() &&
                         setTier(
                           policy.tiers.find((t) => t.name === e.target.value)!,
                         )
@@ -483,6 +528,7 @@ export default function Studio({
                       <select
                         value={useHistory ? "history" : "fit"}
                         onChange={(e) =>
+                          resetBrief() &&
                           setUseHistory(e.target.value === "history")
                         }
                       >
@@ -497,7 +543,9 @@ export default function Studio({
                         Reference campaign
                         <select
                           value={reference}
-                          onChange={(e) => setReference(e.target.value)}
+                          onChange={(e) =>
+                            resetBrief() && setReference(e.target.value)
+                          }
                         >
                           <option value="">
                             Automatic · {history.length} lists
@@ -519,18 +567,14 @@ export default function Studio({
                       Actual fee ($)
                       <input
                         type="number"
-                        value={tier.fee}
-                        onChange={(e) =>
-                          setTier({ ...tier, fee: +e.target.value })
-                        }
-                      />
-                    </label>
-                    <label>
-                      Other direct costs ($)
-                      <input
-                        type="number"
-                        value={other}
-                        onChange={(e) => setOther(+e.target.value)}
+                        min={1}
+                        max={10000000}
+                        step={1}
+                        value={Number.isFinite(tier.fee) ? tier.fee : ""}
+                        onChange={(e) => {
+                          markChanged();
+                          setTier({ ...tier, fee: e.target.valueAsNumber });
+                        }}
                       />
                     </label>
                     <label>
@@ -541,6 +585,7 @@ export default function Studio({
                         max={tier.max}
                         value={tier.aim}
                         onChange={(e) =>
+                          resetBrief() &&
                           setTier({ ...tier, aim: +e.target.value })
                         }
                       />
@@ -549,7 +594,9 @@ export default function Studio({
                       Product
                       <select
                         value={category}
-                        onChange={(e) => setCategory(e.target.value)}
+                        onChange={(e) =>
+                          resetBrief() && setCategory(e.target.value)
+                        }
                       >
                         {categories.map((c) => (
                           <option key={c}>{c}</option>
@@ -563,6 +610,7 @@ export default function Studio({
                       multiple
                       value={tags}
                       onChange={(e) =>
+                        resetBrief() &&
                         setTags(
                           Array.from(e.target.selectedOptions, (o) => o.value),
                         )
@@ -578,7 +626,7 @@ export default function Studio({
                       type="button"
                       key={a.handles[0]}
                       onClick={() => {
-                        setDraft(null);
+                        if (!resetBrief()) return;
                         setContracts((old) =>
                           [old, `${a.rate} ${a.handles.join(" ")}`]
                             .filter(Boolean)
@@ -595,7 +643,9 @@ export default function Studio({
                     <textarea
                       placeholder="1200 @first @second"
                       value={contracts}
-                      onChange={(e) => setContracts(e.target.value)}
+                      onChange={(e) =>
+                        resetBrief() && setContracts(e.target.value)
+                      }
                     />
                   </label>
                 </details>
@@ -606,22 +656,24 @@ export default function Studio({
               </div>
               <aside className={styles.estimate}>
                 <small>Available for creators</small>
-                <strong>{usd(room)}</strong>
+                <strong>{termsOk ? usd(room) : "—"}</strong>
+                {draft && termsOk && (
+                  <p aria-live="polite">
+                    {usd(cost)} selected ·{" "}
+                    {room < cost
+                      ? `Over budget by ${usd(cost - room)}`
+                      : `${usd(room - cost)} remaining`}
+                  </p>
+                )}
                 <dl>
                   <div>
                     <dt>Amplification fee</dt>
-                    <dd>{usd(tier.fee)}</dd>
+                    <dd>{Number.isInteger(tier.fee) ? usd(tier.fee) : "—"}</dd>
                   </div>
                   <div>
                     <dt>Reposts</dt>
                     <dd>{usd(tier.repost)}</dd>
                   </div>
-                  {other > 0 && (
-                    <div>
-                      <dt>Other costs</dt>
-                      <dd>{usd(other)}</dd>
-                    </div>
-                  )}
                   <div>
                     <dt>Roster size</dt>
                     <dd>
@@ -629,6 +681,26 @@ export default function Studio({
                     </dd>
                   </div>
                 </dl>
+                <label>
+                  Reserve for other direct costs ($)
+                  <input
+                    type="number"
+                    min={0}
+                    max={10000000}
+                    step={1}
+                    value={Number.isFinite(other) ? other : ""}
+                    onChange={(e) => {
+                      markChanged();
+                      setOther(e.target.valueAsNumber);
+                    }}
+                  />
+                </label>
+                {!termsOk && (
+                  <p role="alert">
+                    Use a positive fee and a reserve of zero or more, in whole
+                    dollars up to $10,000,000.
+                  </p>
+                )}
                 {tier.high && <p>Confirm fee, up to {usd(tier.high)}</p>}
                 <label>
                   Target margin {margin}%
@@ -637,7 +709,10 @@ export default function Studio({
                     min={policy.margins.min}
                     max={policy.margins.max}
                     value={margin}
-                    onChange={(e) => setMargin(+e.target.value)}
+                    onChange={(e) => {
+                      markChanged();
+                      setMargin(+e.target.value);
+                    }}
                   />
                 </label>
                 <button className={styles.build} onClick={() => generate(true)}>
@@ -659,14 +734,16 @@ export default function Studio({
                 {[
                   ["Creators", n],
                   ["Creator spend", usd(cost)],
-                  ["Remaining", usd(room - cost)],
-                  ["Gross profit", usd(tier.fee - tier.repost - other - cost)],
+                  [
+                    cost > room && termsOk ? "Over budget" : "Remaining",
+                    termsOk ? usd(Math.abs(room - cost)) : "—",
+                  ],
+                  ["Gross profit", termsOk ? usd(profit) : "—"],
                   [
                     "Margin",
-                    (
-                      ((tier.fee - tier.repost - other - cost) * 100) /
-                      tier.fee
-                    ).toFixed(1) + "%",
+                    termsOk
+                      ? ((profit * 100) / tier.fee).toFixed(1) + "%"
+                      : "—",
                   ],
                 ].map(([label, v]) => (
                   <div key={label}>
@@ -675,26 +752,49 @@ export default function Studio({
                   </div>
                 ))}
               </div>
-              <div className={styles.split} aria-hidden>
-                {[
-                  cost,
-                  tier.repost,
-                  other,
-                  tier.fee - tier.repost - other - cost,
-                ].map((v, i) => (
-                  <span key={i} style={{ width: `${(100 * v) / tier.fee}%` }} />
-                ))}
-              </div>
-              <p>
-                Creators {usd(cost)} · Reposts {usd(tier.repost)} · Other costs{" "}
-                {usd(other)} · Gross profit{" "}
-                {usd(tier.fee - tier.repost - other - cost)}
-              </p>
+              {termsOk && profit >= 0 && (
+                <div className={styles.split} aria-hidden>
+                  {[
+                    cost,
+                    tier.repost,
+                    other,
+                    tier.fee - tier.repost - other - cost,
+                  ].map((v, i) => (
+                    <span
+                      key={i}
+                      style={{ width: `${(100 * v) / tier.fee}%` }}
+                    />
+                  ))}
+                </div>
+              )}
+              {termsOk && (
+                <p>
+                  Creators {usd(cost)} · Reposts {usd(tier.repost)} · Reserve{" "}
+                  {usd(other)} · Gross profit {usd(profit)}
+                </p>
+              )}
+              {dirty && <p>Unsaved draft · Changes are local until saved.</p>}
+              {issue && (
+                <p role="alert">
+                  {issue} Save and downloads are unavailable until resolved.
+                </p>
+              )}
               <div className={styles.line}>
-                <button disabled={busy || !n} onClick={save}>
+                <button disabled={busy || !!issue} onClick={save}>
                   Save for review
                 </button>
-                <button onClick={download}>Download JSON</button>
+                <button
+                  disabled={busy || !!issue}
+                  onClick={() => download("csv")}
+                >
+                  Download CSV
+                </button>
+                <button
+                  disabled={busy || !!issue}
+                  onClick={() => download("json")}
+                >
+                  Download JSON
+                </button>
               </div>
               <nav aria-label="Draft views" className={styles.tabs}>
                 {[
@@ -772,7 +872,7 @@ export default function Studio({
                   })}
                 </div>
               )}
-              {model && (
+              {model && termsOk && (
                 <div hidden={view !== "Pairings"}>
                   <RosterCompanions
                     history={history}
@@ -783,18 +883,9 @@ export default function Studio({
                     fee={tier.fee}
                     fixed={tier.repost + other}
                     busy={busy}
-                    onChange={(next) => {
-                      setDraft({ ...draft, deals: next });
-                      setMsg("Draft changed. Save a new snapshot to keep it.");
-                    }}
+                    onChange={editPicks}
                   />
                 </div>
-              )}
-              {n < tier.min && (
-                <p role="alert">
-                  Below package minimum. Check rates, bundles or budget before
-                  use.
-                </p>
               )}
               <p>
                 Draft only. Verify quote rates and shared agreements. Known
@@ -849,12 +940,7 @@ export default function Studio({
                       </span>
                       <button
                         disabled={busy}
-                        onClick={() =>
-                          setDraft({
-                            ...draft,
-                            deals: ds.filter((x) => x !== d),
-                          })
-                        }
+                        onClick={() => editPicks(ds.filter((x) => x !== d))}
                       >
                         Remove
                       </button>
@@ -880,12 +966,11 @@ export default function Studio({
                       <button
                         disabled={
                           busy ||
+                          !termsOk ||
                           cost + d.rate > room ||
                           n + d.members.length > tier.max
                         }
-                        onClick={() =>
-                          setDraft({ ...draft, deals: [...ds, d] })
-                        }
+                        onClick={() => editPicks([...ds, d])}
                       >
                         Add
                       </button>

@@ -135,6 +135,7 @@ export async function POST(req: Request) {
         return bad();
       const handles = s.deals.flatMap((d) => d.members.map((m) => m.handle));
       if (
+        handles.length < s.tier.min ||
         handles.length > s.tier.max ||
         new Set(handles).size !== handles.length ||
         s.deals.some((d) => d.shared !== d.members.length > 1) ||
