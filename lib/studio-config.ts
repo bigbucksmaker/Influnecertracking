@@ -21,6 +21,16 @@ export const tier = z
 const pct = z.number().int().min(0).max(100);
 export const schema = z
   .object({
+    booking: z
+      .record(
+        handle,
+        z.union([
+          z.enum(["bundle", "confirm", "review", "unavailable"]),
+          amount.positive().max(1000000),
+        ]),
+      )
+      .optional(),
+    requireApproval: z.boolean().optional(),
     history: z
       .array(
         z

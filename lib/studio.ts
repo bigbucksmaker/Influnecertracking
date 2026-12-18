@@ -101,7 +101,10 @@ export type Tier = {
   aim: number;
   high?: number;
 };
+export type Booking = "bundle" | "confirm" | "review" | "unavailable" | number;
 export type Policy = {
+  booking?: Record<string, Booking>;
+  requireApproval?: boolean;
   history?: PriorRoster[];
   margins: { min: number; max: number; initial: number };
   tiers: Tier[];
@@ -151,6 +154,48 @@ export const reasons = [
 ];
 export function budget(t: Tier, margin: number, other: number) {
   return Math.floor((t.fee * (100 - margin)) / 100) - t.repost - other;
+}
+// A positive number approves only the specific solo quote, not future price changes.
+export function bookingIssue(
+  policy: Policy,
+  handles: string[],
+  rate: number,
+): string {
+  const bundle = handles.length > 1;
+  const rules = policy.booking;
+  const registered = policy.agreements ?? [];
+  let matchRequired = !!policy.requireApproval;
+  for (const h of handles) {
+    const status =
+      rules && Object.prototype.hasOwnProperty.call(rules, h)
+        ? rules[h]
+        : undefined;
+    if (status === "review") return `@${h}: agreement under review`;
+    if (status === "confirm") return `@${h}: price needs confirmation`;
+    if (status === "unavailable") return `@${h}: unavailable`;
+    const preset = registered.some((a) => a.handles.includes(h));
+    if (!bundle) {
+      if (status === "bundle" || preset || policy.shared.includes(h))
+        return `@${h}: shared agreement only`;
+      if (typeof status === "number" && status !== rate)
+        return `@${h}: quote changed`;
+      if (status === undefined && policy.requireApproval)
+        return `@${h}: not approved`;
+    } else if (preset || status === "bundle" || typeof status === "number")
+      matchRequired = true;
+  }
+  if (
+    bundle &&
+    matchRequired &&
+    !registered.some(
+      (a) =>
+        a.rate === rate &&
+        a.handles.length === handles.length &&
+        a.handles.every((h) => handles.includes(h)),
+    )
+  )
+    return "Use the complete registered agreement and its current fee.";
+  return "";
 }
 export function rank(
   creators: Creator[],
@@ -229,14 +274,16 @@ export function rank(
       grouped.add(h);
       return score(c);
     });
+    const issue = bookingIssue(policy, b.handles, b.rate);
+    if (issue) throw Error(issue);
     result.push({ members, rate: b.rate, shared: true });
   }
   for (const c of creators)
     if (
       !grouped.has(c.handle) &&
-      !policy.shared.includes(c.handle) &&
       c.rate &&
-      c.rate > 0
+      c.rate > 0 &&
+      !bookingIssue(policy, [c.handle], c.rate)
     )
       result.push({ members: [score(c)], rate: c.rate, shared: false });
   return result;
