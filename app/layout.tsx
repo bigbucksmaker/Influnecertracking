@@ -62,10 +62,10 @@ export default async function RootLayout({
         <AuthGate signedIn={!!session?.user} />
         {session?.user ? (
           <>
-            <div className="flex min-h-screen flex-col">
+            <div className="workspace flex min-h-screen flex-col">
               <Nav email={session.user.email ?? ""} search={palette} />
               <main className="min-w-0 flex-1">
-                <div className="mx-auto max-w-[1440px] px-4 py-8 md:px-8 lg:py-12">
+                <div className="canvas">
                   {children}
                 </div>
               </main>

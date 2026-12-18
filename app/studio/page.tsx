@@ -32,6 +32,8 @@ export default async function Page() {
     .filter((c) => c.status === "active")
     .map((c) => ({
       handle: c.username.toLowerCase(),
+      picture: c.profilePicture ?? null,
+      display: c.displayName ?? null,
       rate: c.rateQuoteTweet,
       tags: c.tags,
       engagement: c.medianEng,
@@ -39,8 +41,8 @@ export default async function Page() {
     }));
   return (
     <>
-      {admin}
       <Studio
+        admin={!!admin}
         policy={{
           ...policy,
           shared: Array.from(

@@ -30,9 +30,8 @@ export default async function PlannerPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Value layer"
         title="Budget planner"
-        description={`Turn a budget into a slate: allocation by expected views per dollar across ${priced} priced creator${priced === 1 ? "" : "s"}.`}
+        description={`Compare estimated views per dollar across ${priced} priced creator${priced === 1 ? "" : "s"}.`}
         actions={
           <Link href="/leaderboard?preset=value" className="text-sm text-money-400 hover:underline">
             Best-value ranking →

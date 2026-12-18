@@ -9,8 +9,7 @@ export default function NichesPage() {
   return (
     <>
       <PageHeader
-        title="Niches"
-        description="Derive niche categories from tracked post content with AI, then auto-tag every influencer. Uses stored posts — no twitterapi.io credits."
+        title="Creator niches" description="Group creators by topics in their saved posts. Tagging uses no additional X data credits."
       />
       <NicheManager hasKey={hasKey} />
     </>

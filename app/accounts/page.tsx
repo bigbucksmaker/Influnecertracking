@@ -11,8 +11,7 @@ export default async function AccountsPage() {
   return (
     <>
       <PageHeader
-        title="Watchlist"
-        description="Shared list of tracked X accounts. Add, tag by niche, pause, or remove."
+        title="Watchlist" description="Add X accounts, organize them by niche and pause tracking when needed."
       />
       <AccountsManager initialAccounts={accounts} allTags={tags} />
     </>

@@ -137,10 +137,11 @@ export function AccountsManager({
     );
   };
 
+  const [query,setQuery]=useState('');
+  const shown=accounts.filter(a=>[a.displayName,'@'+a.username,...a.tags].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <div className="space-y-6">
-      <Card className="p-5">
-        <h2 className="text-sm font-semibold text-fg">Add influencers</h2>
+      <details className="createPanel" open={accounts.length===0}><summary>Add influencers</summary>
         <p className="mt-1 text-xs text-subtle">
           Paste handles, @mentions, or profile URLs — separated by commas, spaces, or newlines. Each
           new handle is backfilled with the last 7 days of posts.
@@ -187,13 +188,13 @@ export function AccountsManager({
           </div>
           {msg && <div className="rounded-lg bg-surface-2 p-2 text-xs text-muted">{msg}</div>}
         </form>
-      </Card>
+      </details>
 
       <Card className="overflow-hidden">
-        <div className="flex items-center justify-between border-b border-line px-5 py-3">
+        <div className="flex flex-wrap gap-3 items-center justify-between border-b border-line px-5 py-3">
           <h2 className="text-sm font-semibold text-fg">
-            Watchlist <span className="text-subtle">· {accounts.length}</span>
-          </h2>
+            Watchlist <span className="text-subtle">· {shown.length} of {accounts.length}</span>
+          </h2><input className="listSearch" type="search" aria-label="Search watchlist" placeholder="Name, handle or niche" value={query} onChange={e=>setQuery(e.target.value)}/>
         </div>
         <div className="scroll-thin overflow-x-auto">
           <table className="data w-full text-sm">
@@ -210,7 +211,7 @@ export function AccountsManager({
               </tr>
             </thead>
             <tbody>
-              {accounts.map((a) => (
+              {shown.map((a) => (
                 <tr key={a.id} className="border-b border-line-soft last:border-0">
                   <td className="px-4 py-2">
                     <Link href={`/influencer/${a.username}`} className="flex items-center gap-2">
@@ -279,6 +280,7 @@ export function AccountsManager({
                   </td>
                 </tr>
               ))}
+              {!shown.length&&accounts.length>0&&<tr><td colSpan={8}>No matching accounts.</td></tr>}
               {accounts.length === 0 && (
                 <tr>
                   <td colSpan={8} className="px-4 py-10 text-center text-subtle">

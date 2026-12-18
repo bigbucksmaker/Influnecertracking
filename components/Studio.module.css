@@ -184,3 +184,361 @@
     gap: 6px;
   }
 }
+.root {
+  max-width: none;
+}
+.root h1 {
+  margin-right: 0;
+}
+.root header h1 {
+  font-size: clamp(32px, 3.65vw, 52px);
+}
+.root header p {
+  margin-left: auto;
+}
+.root header button {
+  background: none;
+  border: 0;
+  color: #555;
+  border-radius: 30px;
+  padding: 7px 17px;
+  margin: 0;
+  font-size: 13px;
+}
+.root header button:hover {
+  background: #fff;
+  color: #111;
+}
+.root header > div {
+  margin-left: auto;
+}
+.settings {
+  color: #535353;
+  font-size: 13px;
+}
+.settings:hover,
+.creator a:hover {
+  text-decoration: underline;
+}
+.root fieldset {
+  min-width: 0;
+}
+.root section {
+  border-color: #e5e5e5;
+  border-radius: 18px;
+  scroll-margin-top: 24px;
+}
+.root .builder {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.builder > fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(315px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.brief,
+.estimate {
+  border: 1px solid #e5e5e5;
+  border-radius: 18px;
+  padding: clamp(20px, 2.35vw, 36px);
+  background: white;
+  min-width: 0;
+}
+.brief h2,
+.output h2 {
+  margin-top: 0;
+  line-height: 1.15;
+}
+.brief > p {
+  font-size: 13px;
+  max-width: 54ch;
+  margin-bottom: 24px;
+}
+.root label {
+  font-size: 13px;
+  font-weight: 500;
+  min-width: min(145px, 100%);
+}
+.root input,
+.root textarea,
+.root select {
+  font-size: 14px;
+  font-weight: 400;
+  background: white;
+  min-width: 0;
+  padding: 11px 12px;
+  margin: 8px 0 0;
+  color: #171717;
+}
+.brief .line {
+  align-items: start;
+}
+.brief summary {
+  font-size: 14px;
+  font-weight: 500;
+}
+.brief details {
+  border-top: 1px dashed #ddd;
+  margin-top: 18px;
+  padding: 6px 0;
+}
+.brief .disclosure {
+  font-size: 12px;
+  color: #696969;
+  margin: 12px 0 0;
+}
+.estimate > strong {
+  display: block;
+  line-height: 1.17;
+  font-size: clamp(34px, 3vw, 46px);
+  font-weight: 550;
+  letter-spacing: -0.055em;
+  overflow-wrap: anywhere;
+}
+.estimate small,
+.totals small,
+.output h2 small {
+  color: #616161;
+  font-weight: 400;
+  font-size: 13px;
+  letter-spacing: 0;
+}
+.estimate dl {
+  margin: 18px 0;
+  padding: 14px 0;
+  border-block: 1px dashed #ddd;
+}
+.estimate dl div {
+  display: flex;
+  justify-content: space-between;
+  padding: 3px 0;
+  gap: 10px;
+  font-size: 13px;
+}
+.estimate dt {
+  color: #666;
+}
+.estimate dd {
+  font-weight: 550;
+}
+.estimate input[type="range"] {
+  padding: 0;
+  margin: 12px 0 24px;
+}
+.root button {
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 24px;
+  padding: 8px 15px;
+  background: white;
+}
+.estimate button {
+  width: 100%;
+  padding: 11px 16px;
+}
+.estimate .build,
+.root > fieldset > div > button {
+  background: #101010;
+  color: white;
+  border-color: #101010;
+}
+.root button:hover {
+  background: #333;
+  color: white;
+}
+.root [role="status"] {
+  padding: 10px 0;
+}
+.root .totals {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+  margin: 26px 0 16px;
+}
+.totals strong {
+  font-size: clamp(20px, 2vw, 29px);
+  display: block;
+  letter-spacing: -0.04em;
+  font-weight: 550;
+}
+.split {
+  display: flex;
+  overflow: hidden;
+  height: 8px;
+  border-radius: 8px;
+}
+.split span {
+  background: #222;
+}
+.split span:nth-child(2) {
+  background: #999;
+}
+.split span:nth-child(3) {
+  background: #d3d3d3;
+}
+.split span:last-child {
+  background: #28755a;
+}
+.output > p {
+  font-size: 13px;
+}
+.tabs,
+.jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  border-bottom: 1px solid #e8e8e8;
+  margin: 26px 0 18px;
+}
+.root .tabs button,
+.jump a {
+  padding: 10px 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: #666;
+  border-bottom: 2px solid transparent;
+  margin: 0;
+  font-size: 14px;
+}
+.root .tabs button[aria-pressed="true"],
+.tabs button:hover,
+.jump a:hover {
+  color: #111;
+  border-color: #111;
+  background: none;
+}
+.creator {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin: 8px 0;
+  min-width: 0;
+}
+.creator > div:first-child,
+.creator img {
+  flex: none;
+}
+.creator details {
+  border: 0;
+  margin: 0;
+}
+.creator summary {
+  font-weight: 400;
+  color: #626262;
+  font-size: 12px;
+  padding: 2px 0;
+}
+.creator a {
+  font-size: 13px;
+  color: #666;
+}
+.creator strong {
+  font-size: 14px;
+}
+.output .row > span {
+  font-weight: 500;
+}
+.output .row {
+  border-bottom: 1px dashed #e2e2e2;
+}
+.root [hidden] {
+  display: none;
+}
+.root textarea {
+  min-height: 98px;
+}
+.root progress {
+  height: 8px;
+}
+@media (max-width: 920px) {
+  .builder > fieldset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .root header > div,
+  .root header p {
+    margin-left: 0;
+  }
+  .root header > div {
+    justify-self: start;
+  }
+  .root .totals {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .root header {
+    display: flex;
+    justify-content: space-between;
+  }
+  .root header p {
+    width: 100%;
+  }
+}
+@media (max-width: 610px) {
+  .root .totals {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .root .tabs {
+    gap: 12px;
+  }
+  .root .tabs button {
+    font-size: 12px;
+  }
+  .brief > .line {
+    display: block;
+  }
+  .brief label {
+    margin: 16px 0;
+  }
+  .root input,
+  .root select,
+  .root textarea {
+    font-size: 16px;
+  }
+  .output .row > :first-child {
+    flex-basis: 100%;
+  }
+  .output .row {
+    gap: 4px 12px;
+    justify-content: space-between;
+  }
+  .root .context {
+    padding: 10px 12px;
+  }
+  .root header {
+    gap: 16px;
+  }
+  .root header button {
+    padding: 7px 12px;
+  }
+  .root section.output {
+    padding: 17px;
+  }
+}
+.root header button[aria-pressed="true"] {
+  background: white;
+  color: #111;
+}
+.root header button[aria-pressed="false"] {
+  color: #555;
+}
+.root .estimate button {
+  padding: 11px 16px;
+}
+.root .estimate button.build {
+  background: #111;
+  color: white;
+}
+.root .line > button:first-child {
+  color: white;
+  background: #111;
+}
+.root .output .tabs button[aria-pressed="true"] {
+  color: #111;
+}
+.root .output .tabs button:hover {
+  background: transparent;
+  color: #111;
+}

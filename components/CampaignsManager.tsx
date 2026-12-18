@@ -9,6 +9,9 @@ import { formatNumber, formatRatio, formatUsd, relativeTime } from "@/lib/format
 
 export function CampaignsManager({ campaigns }: { campaigns: CampaignSummary[] }) {
   const router = useRouter();
+  const [query,setQuery]=useState('');
+  const [status,setStatus]=useState('');
+  const shown=campaigns.filter(c=>(!status||c.status===status)&&[c.name,c.client].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   const [open, setOpen] = useState(campaigns.length === 0);
   const [name, setName] = useState("");
   const [client, setClient] = useState("");
@@ -45,9 +48,8 @@ export function CampaignsManager({ campaigns }: { campaigns: CampaignSummary[] }
   return (
     <div className="space-y-4">
       <Card className="p-5">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-fg">New campaign</h2>
-          <button onClick={() => setOpen((o) => !o)} className="text-xs text-accent-400 hover:underline">
+        <div className="listTools"><input className="listSearch" type="search" aria-label="Find a campaign or client" placeholder="Campaign or client" value={query} onChange={e=>setQuery(e.target.value)}/><select className="listSearch" aria-label="Campaign status" value={status} onChange={e=>setStatus(e.target.value)}><option value="">All statuses</option>{Array.from(new Set(campaigns.map(c=>c.status))).map(s=><option key={s}>{s}</option>)}</select><span>{shown.length} of {campaigns.length}</span>
+          <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="action">
             {open ? "Hide" : "＋ Add campaign"}
           </button>
         </div>
@@ -113,7 +115,7 @@ export function CampaignsManager({ campaigns }: { campaigns: CampaignSummary[] }
             </tr>
           </thead>
           <tbody>
-            {campaigns.map((c) => (
+            {shown.map((c) => (
               <tr key={c.id} className="border-b border-line-soft last:border-0 hover:bg-surface-2">
                 <td className="px-3 py-2">
                   <Link href={`/campaigns/${c.id}`} className="font-medium text-accent-400 hover:underline">
@@ -154,6 +156,7 @@ export function CampaignsManager({ campaigns }: { campaigns: CampaignSummary[] }
                 <td className="px-3 py-2 text-right text-subtle">{relativeTime(c.createdAt)}</td>
               </tr>
             ))}
+            {!shown.length&&campaigns.length>0&&<tr><td colSpan={10}>No matching campaigns.</td></tr>}
             {campaigns.length === 0 && (
               <tr>
                 <td colSpan={10} className="px-3 py-10 text-center text-subtle">

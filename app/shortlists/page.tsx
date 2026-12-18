@@ -10,8 +10,7 @@ export default async function ShortlistsPage() {
   return (
     <>
       <PageHeader
-        title="Shortlists"
-        description="Saved candidate creators per campaign — reach, engagement, median & consistency only. Add from the leaderboard (☆) or by handle, annotate, and export CSV."
+        title="Shortlists" description="Compare saved creators by campaign. Add notes or export the list as a CSV."
       />
       <ShortlistsManager
         shortlists={shortlists}

@@ -51,8 +51,7 @@ export function ShortlistsManager({
 
   return (
     <div className="space-y-5">
-      <Card className="p-5">
-        <h2 className="text-sm font-semibold text-fg">New shortlist</h2>
+      <details className="createPanel" open={shortlists.length===0}><summary>New shortlist</summary>
         <p className="mt-1 text-xs text-subtle">
           Save candidate creators for a campaign — each list prices itself: per-creator rates and
           implied CPM, with slate totals (cost, expected views, blended CPM) in the footer.
@@ -91,7 +90,7 @@ export function ShortlistsManager({
           </button>
           {err && <span className="text-sm text-neg">{err}</span>}
         </div>
-      </Card>
+      </details>
 
       {shortlists.length === 0 ? (
         <Card className="p-10 text-center text-sm text-subtle">

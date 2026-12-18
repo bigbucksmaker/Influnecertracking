@@ -11,9 +11,7 @@ export default async function LivePage() {
   return (
     <>
       <PageHeader
-        eyebrow="Launch ops"
-        title="Live post tracking"
-        description="Minute-by-minute telemetry for a launch post — views, engagement pace, and the quote-tweet amplification feed."
+        title="Live posts" description="Follow views, engagement and new quote posts as a launch unfolds."
       />
       <LiveTrackersManager
         trackers={trackers}

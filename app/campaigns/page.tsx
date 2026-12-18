@@ -10,8 +10,7 @@ export default async function CampaignsPage() {
   return (
     <>
       <PageHeader
-        title="Campaigns"
-        description="Track commissioned posts and whether creators deliver against their own organic baseline. Reach & engagement only — rates are never scored."
+        title="Campaigns" description="Compare paid posts with each creator’s usual reach and engagement. Rates don’t affect the score."
       />
       <CampaignsManager campaigns={campaigns} />
     </>

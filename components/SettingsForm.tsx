@@ -66,9 +66,9 @@ export function SettingsForm({ settings }: { settings: AppSettings }) {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="workspaceOptions"><nav aria-label="Settings sections">{['Scoring','Budget','Polling','Confidence','Commissioned posts'].map((v,i)=><a key={v} href={`#option-${i}`}>{v}</a>)}</nav>
       <Card className="p-5">
-        <h2 className="text-sm font-semibold text-fg">Performance Score weights</h2>
+        <h2 id="option-0" className="text-sm font-semibold text-fg">Performance Score weights</h2>
         <p className="mt-1 text-xs text-subtle">
           Reach = avg views/post. Engagement = engagements ÷ impressions. Both are normalized across
           the tracked set before blending. Follower growth is tracked but excluded from the score.
@@ -102,7 +102,7 @@ export function SettingsForm({ settings }: { settings: AppSettings }) {
       </Card>
 
       <Card className="p-5">
-        <h2 className="text-sm font-semibold text-fg">Budget & plan cap</h2>
+        <h2 id="option-1" className="text-sm font-semibold text-fg">Budget & plan cap</h2>
         <p className="mt-1 text-xs text-subtle">
           The dashboard warns you when projected month-end spend exceeds this cap.
         </p>
@@ -135,7 +135,7 @@ export function SettingsForm({ settings }: { settings: AppSettings }) {
       </Card>
 
       <Card className="p-5">
-        <h2 className="text-sm font-semibold text-fg">Adaptive polling & freezing</h2>
+        <h2 id="option-2" className="text-sm font-semibold text-fg">Adaptive polling & freezing</h2>
         <p className="mt-1 text-xs text-subtle">
           These control your bill. Active accounts (posted within the window) poll often; dormant ones
           poll rarely. Posts older than the freeze age get one final snapshot, then stop costing credits.
@@ -154,7 +154,7 @@ export function SettingsForm({ settings }: { settings: AppSettings }) {
       </Card>
 
       <Card className="p-5">
-        <h2 className="text-sm font-semibold text-fg">Confidence & movers</h2>
+        <h2 id="option-3" className="text-sm font-semibold text-fg">Confidence & movers</h2>
         <p className="mt-1 text-xs text-subtle">
           Scores built on thin or stale data are flagged <b>low-confidence</b> (dimmed on the
           leaderboard) rather than hidden. Falling threshold mirrors the +25% rising rule for
@@ -183,7 +183,7 @@ export function SettingsForm({ settings }: { settings: AppSettings }) {
       </Card>
 
       <Card className="p-5">
-        <h2 className="text-sm font-semibold text-fg">Commissioned posts</h2>
+        <h2 id="option-4" className="text-sm font-semibold text-fg">Commissioned posts</h2>
         <p className="mt-1 text-xs text-subtle">
           Commissioned posts in an active campaign keep updating for longer than normal posts, and are
           flagged when they underdeliver against the creator&apos;s organic median. Prices are stored
@@ -205,7 +205,7 @@ export function SettingsForm({ settings }: { settings: AppSettings }) {
         </div>
       </Card>
 
-      <div className="flex items-center gap-3">
+      <div className="saveOptions flex items-center gap-3">
         <button
           onClick={save}
           disabled={saving}
