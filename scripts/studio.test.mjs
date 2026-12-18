@@ -50,3 +50,53 @@ const big = rank(
 );
 assert.equal(allocate(big, { ...tier, aim: 150 }, 100000).length, 150);
 console.log("Studio engine checks passed");
+import { historyModel } from "../lib/studio.ts";
+const hist = [
+  {
+    client: "Brand",
+    title: "Launch",
+    category: "Software",
+    date: "2025-02-03",
+    members: {
+      one: "posted",
+      two: "postedBundle",
+      three: "paid",
+      four: "unchecked",
+    },
+  },
+  {
+    client: "Example",
+    title: "Another",
+    category: "Software",
+    date: "2025-02-02",
+    members: { one: "posted", five: "listed" },
+  },
+];
+const ctx = { client: "New", aim: 3 };
+const m = historyModel(hist, "Software", ctx);
+assert.equal(m.evidence("one").clients, 2);
+assert.equal(m.evidence("unknown").points, 0);
+assert.ok(m.evidence("one").points > m.evidence("two").points);
+assert.ok(m.evidence("three").points > m.evidence("four").points);
+assert.equal(m.evidence("three").posted, 0);
+assert.deepEqual(
+  rank(creators, { ...policy, history: [] }, "Hardware", [], [], b, ctx),
+  deals,
+);
+const next = rank(
+  creators,
+  { ...policy, history: hist },
+  "Software",
+  [],
+  [],
+  b,
+  ctx,
+);
+assert.equal(next[0].rate, 600);
+assert.ok(next[0].members[0].reason.includes("2 marked posted"));
+assert.equal(
+  historyModel(hist, "Other", { ...ctx, reference: "Launch" }).sources[0].r
+    .title,
+  "Launch",
+);
+console.log("History checks passed");

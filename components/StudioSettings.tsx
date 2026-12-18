@@ -107,6 +107,107 @@ export default function StudioSettings({
         can see these settings in the planner.
       </p>
       <fieldset disabled={busy} onChange={() => say("Unsaved changes")}>
+        <section>
+          <h2>Campaign history</h2>
+          <p>
+            {p.history?.length ?? 0} lists ·{" "}
+            {new Set(p.history?.map((r) => r.client)).size} clients. Import a
+            reviewed history file to replace only this section. No changes until
+            you save.
+          </p>
+          <input
+            type="file"
+            accept=".json"
+            aria-label="Load roster history"
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (!f) return;
+              try {
+                if (f.size > 210000) throw Error();
+                const data: unknown = JSON.parse(await f.text());
+                if (
+                  !Array.isArray(data) ||
+                  !data.length ||
+                  data.length > 300 ||
+                  !data.every(
+                    (r) =>
+                      typeof r?.title === "string" &&
+                      typeof r.client === "string" &&
+                      typeof r.category === "string" &&
+                      r.members &&
+                      typeof r.members === "object" &&
+                      !Array.isArray(r.members),
+                  )
+                )
+                  throw Error();
+                set((old) => ({ ...old, history: data }));
+                say(`${data.length} campaigns staged. Review and save below.`);
+              } catch {
+                say("Select a nonempty roster history JSON file under 210 KB.");
+              }
+            }}
+          />
+          {p.history?.length ? (
+            <details>
+              <summary>Review imported lists</summary>
+              <p>
+                Dates and categories are working labels. Remove the date if
+                uncertain. Remove drafts or duplicate campaigns before saving.
+              </p>
+              {p.history.map((r, i) => (
+                <div className={css.line} key={r.title + i}>
+                  <strong>
+                    {r.title} · {Object.keys(r.members).length}
+                  </strong>
+                  <input
+                    aria-label={"Date for " + r.title}
+                    type="date"
+                    value={r.date ?? ""}
+                    onChange={(e) =>
+                      set({
+                        ...p,
+                        history: p.history?.map((h, j) =>
+                          j === i
+                            ? { ...h, date: e.target.value || undefined }
+                            : h,
+                        ),
+                      })
+                    }
+                  />
+                  <select
+                    aria-label={"Category for " + r.title}
+                    value={r.category}
+                    onChange={(e) =>
+                      set({
+                        ...p,
+                        history: p.history?.map((h, j) =>
+                          j === i ? { ...h, category: e.target.value } : h,
+                        ),
+                      })
+                    }
+                  >
+                    {["Hardware", "Frontier AI", "Software", "Other"].map(
+                      (c) => (
+                        <option key={c}>{c}</option>
+                      ),
+                    )}
+                  </select>
+                  <button
+                    onClick={() =>
+                      set({
+                        ...p,
+                        history: p.history?.filter((_, j) => i !== j),
+                      })
+                    }
+                  >
+                    Remove list
+                  </button>
+                </div>
+              ))}
+            </details>
+          ) : null}
+        </section>
         {!rev && (
           <section>
             <h2>First setup</h2>

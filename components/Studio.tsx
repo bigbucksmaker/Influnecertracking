@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import {
   allocate,
+  historyModel,
   budget,
   rank,
   categories,
@@ -180,6 +181,9 @@ export default function Studio({
   const [draft, setDraft] = useState<Snapshot | null>(null),
     [pool, setPool] = useState<Deal[]>([]),
     [search, setSearch] = useState("");
+  const [reference, setReference] = useState("");
+  const [useHistory, setUseHistory] = useState(true);
+  const history = policy.history ?? [];
   const choices = Array.from(new Set(creators.flatMap((c) => c.tags))).sort();
   const room = budget(tier, margin, other);
   const refresh = async (before = "") => {
@@ -256,7 +260,17 @@ export default function Studio({
             handles: handles.map((h) => h.replace(/^@/, "").toLowerCase()),
           };
         });
-      const options = rank(creators, policy, cat, selected, votes, bundles);
+      const options = rank(
+        creators,
+        policy,
+        cat,
+        selected,
+        votes,
+        bundles,
+        useHistory
+          ? { client: input.client, aim: tier.aim, reference }
+          : undefined,
+      );
       const deals = allocate(options, tier, room);
       setPool(options);
       setDraft({ ...input, tier, category: cat, margin, other, deals });
@@ -294,6 +308,17 @@ export default function Studio({
     selectedHandles = new Set(
       ds.flatMap((d) => d.members.map((m) => m.handle)),
     );
+  const model =
+    draft && useHistory && history.length
+      ? historyModel(history, draft.category, {
+          client: draft.client,
+          aim: tier.aim,
+          reference,
+        })
+      : null;
+  const pastPicks = model
+    ? Array.from(selectedHandles).map((h) => model.evidence(h))
+    : [];
   const available = pool.filter(
     (d) =>
       !d.members.some((m) => selectedHandles.has(m.handle)) &&
@@ -417,6 +442,40 @@ export default function Studio({
                   </select>
                 </label>
               </div>
+              {history.length > 0 && (
+                <div className={styles.line}>
+                  <label>
+                    Selection method
+                    <select
+                      value={useHistory ? "history" : "fit"}
+                      onChange={(e) =>
+                        setUseHistory(e.target.value === "history")
+                      }
+                    >
+                      <option value="history">Team history + brief</option>
+                      <option value="fit">Brief + team preferences only</option>
+                    </select>
+                  </label>
+                  {useHistory && (
+                    <label>
+                      Reference campaign
+                      <select
+                        value={reference}
+                        onChange={(e) => setReference(e.target.value)}
+                      >
+                        <option value="">
+                          Automatic · {history.length} lists
+                        </option>
+                        {history.map((r) => (
+                          <option value={r.title} key={r.title}>
+                            {r.title} ({Object.keys(r.members).length})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+              )}
               <h2>{usd(room)} available for creators</h2>
               <p>
                 {usd(tier.fee)} amplification fee · {usd(tier.repost)} reposts ·{" "}
@@ -560,6 +619,67 @@ export default function Studio({
                   <span>{usd(Number(value))}</span>
                 </div>
               ))}
+              {model && (
+                <div className={styles.context}>
+                  <h3>Where this roster comes from</h3>
+                  <div className={styles.line}>
+                    <span>
+                      <strong>
+                        {pastPicks.filter((p) => p.clients >= 2).length}
+                      </strong>{" "}
+                      picked across multiple clients
+                    </span>
+                    <span>
+                      <strong>
+                        {pastPicks.filter((p) => p.posted > 0).length}
+                      </strong>{" "}
+                      marked posted before
+                    </span>
+                    <span>
+                      <strong>
+                        {pastPicks.filter((p) => !p.total).length}
+                      </strong>{" "}
+                      new to the archive
+                    </span>
+                  </div>
+                  <p>
+                    Recent lists, similar team sizes and repeat clients carry
+                    more weight. A shared agreement counts less than an
+                    individual pick. These are selection patterns, not
+                    attributed views.
+                  </p>
+                  {model.sources.slice(0, 4).map(({ r, size }) => {
+                    const handles = Object.keys(r.members);
+                    const overlap = handles.filter((h) =>
+                      selectedHandles.has(h),
+                    );
+                    return (
+                      <details key={r.title}>
+                        <summary>
+                          {r.title} · {overlap.length} of {size} included{" "}
+                          {r.title === reference ? " · chosen reference" : ""}
+                        </summary>
+                        <progress
+                          className="w-full"
+                          max={size}
+                          value={overlap.length}
+                        />
+                        <p>
+                          Shared:{" "}
+                          {overlap.map((h) => "@" + h).join(", ") || "None"}
+                        </p>
+                        <p>
+                          Not selected:{" "}
+                          {handles
+                            .filter((h) => !selectedHandles.has(h))
+                            .map((h) => "@" + h)
+                            .join(", ") || "None"}
+                        </p>
+                      </details>
+                    );
+                  })}
+                </div>
+              )}
               {n < tier.min && (
                 <p role="alert">
                   Below package minimum. Check rates, bundles or budget before
