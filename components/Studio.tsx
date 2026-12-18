@@ -1,0 +1,615 @@
+"use client";
+import { useEffect, useState } from "react";
+import {
+  allocate,
+  budget,
+  rank,
+  categories,
+  reasons,
+  type Policy,
+  type Creator,
+  type Decision,
+  type Snapshot,
+  type Deal,
+} from "@/lib/studio";
+import styles from "./Studio.module.css";
+type Plan = {
+  snapshot: Snapshot;
+  id: string;
+  author: string;
+  decisions: Decision[];
+};
+const usd = (n: number) =>
+  n.toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  });
+const count = (ds: Deal[]) => ds.reduce((s, d) => s + d.members.length, 0);
+const spend = (ds: Deal[]) => ds.reduce((s, d) => s + d.rate, 0);
+const message = (e: unknown) =>
+  e instanceof Error ? e.message : "Please try again.";
+async function call(data?: object, before = "") {
+  const r = await fetch(
+    "/api/studio" + (before ? "?before=" + encodeURIComponent(before) : ""),
+    data
+      ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(data),
+        }
+      : { cache: "no-store" },
+  );
+  const json = await r.json();
+  if (!r.ok) throw Error(json.error || "Request failed");
+  return json;
+}
+function Review({
+  plan,
+  email,
+  onVote,
+}: {
+  plan: Plan;
+  email: string;
+  onVote: (v: Decision) => Promise<void>;
+}) {
+  const s = plan.snapshot,
+    all = s.deals.flatMap((d) =>
+      d.members.map((m) => ({ ...m, rate: d.rate, shared: d.shared })),
+    );
+  const mine = plan.decisions.filter((v) => v.reviewer === email);
+  const [index, setIndex] = useState(0),
+    [reason, setReason] = useState(reasons[0]),
+    [note, setNote] = useState(""),
+    [busy, setBusy] = useState(false);
+  const current = all[index];
+  const history = plan.decisions.filter((d) => d.handle === current.handle);
+  function move(i: number) {
+    setIndex(i);
+    setNote("");
+    setReason(reasons[0]);
+  }
+  async function vote(verdict: string) {
+    setBusy(true);
+    try {
+      await onVote({
+        handle: current.handle,
+        category: s.category,
+        reviewer: email,
+        planId: plan.id,
+        verdict,
+        reason,
+        note,
+      });
+      const next = all.findIndex(
+        (m) =>
+          m.handle !== current.handle &&
+          !mine.some((v) => v.handle === m.handle),
+      );
+      move(next < 0 ? 0 : next);
+    } catch {
+      /* Parent displays error */
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <details>
+      <summary>
+        {s.client} · {s.category} · {s.tier.name} · {mine.length}/{all.length}{" "}
+        reviewed by you
+      </summary>
+      <p>
+        {s.domain} · {usd(spend(s.deals))} creator spend · saved by{" "}
+        {plan.author}
+      </p>
+      <fieldset disabled={busy}>
+        <select
+          aria-label="Review creator"
+          value={index}
+          onChange={(e) => move(+e.target.value)}
+        >
+          {all.map((m, i) => (
+            <option key={m.handle} value={i}>
+              {mine.some((v) => v.handle === m.handle) ? "✓ " : ""}@{m.handle}
+            </option>
+          ))}
+        </select>
+        <h3>
+          @{current.handle} · {usd(current.rate)}{" "}
+          {current.shared ? "for the full bundle" : ""}
+        </h3>
+        <p>{current.reason}</p>
+        {history.map((v) => (
+          <p key={v.reviewer}>
+            {v.reviewer}: {v.verdict} / {v.reason} {v.note}
+          </p>
+        ))}
+        <div className={styles.line}>
+          <select
+            aria-label="Decision reason"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          >
+            {reasons.map((r) => (
+              <option key={r}>{r}</option>
+            ))}
+          </select>
+          <input
+            value={note}
+            maxLength={400}
+            aria-label="Context"
+            placeholder="Why? Who instead?"
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </div>
+        <div className={styles.line}>
+          {["keep", "replace", "neutral"].map((v) => (
+            <button key={v} onClick={() => vote(v)}>
+              {v}
+            </button>
+          ))}
+          <button onClick={() => move((index + 1) % all.length)}>Skip</button>
+        </div>
+      </fieldset>
+    </details>
+  );
+}
+export default function Studio({
+  policy,
+  creators,
+  email,
+}: {
+  policy: Policy;
+  creators: Creator[];
+  email: string;
+}) {
+  const [plans, setPlans] = useState<Plan[]>([]),
+    [votes, setVotes] = useState<Decision[]>([]),
+    [msg, setMsg] = useState(""),
+    [review, setReview] = useState(false),
+    [busy, setBusy] = useState(false);
+  const [client, setClient] = useState(""),
+    [url, setUrl] = useState(""),
+    [tier, setTier] = useState(policy.tiers[0]),
+    [other, setOther] = useState(0),
+    [margin, setMargin] = useState(policy.margins.initial),
+    [category, setCategory] = useState("Other"),
+    [tags, setTags] = useState<string[]>([]),
+    [contracts, setContracts] = useState("");
+  const [draft, setDraft] = useState<Snapshot | null>(null),
+    [pool, setPool] = useState<Deal[]>([]),
+    [search, setSearch] = useState("");
+  const choices = Array.from(new Set(creators.flatMap((c) => c.tags))).sort();
+  const room = budget(tier, margin, other);
+  const refresh = async (before = "") => {
+    const x = await call(undefined, before);
+    setVotes(x.decisions);
+    setPlans((old) =>
+      before
+        ? [
+            ...old,
+            ...x.plans.filter((p: Plan) => !old.some((a) => a.id === p.id)),
+          ]
+        : x.plans,
+    );
+  };
+  useEffect(() => {
+    refresh().catch((e) => setMsg(message(e)));
+  }, []); // independent of generation
+  function brief() {
+    const parsed = new URL(url.includes("://") ? url : "https://" + url);
+    if (
+      !client.trim() ||
+      !["http:", "https:"].includes(parsed.protocol) ||
+      !parsed.hostname.includes(".") ||
+      parsed.username ||
+      parsed.password
+    )
+      throw Error("Enter a client and valid website.");
+    return { client: client.trim(), domain: parsed.hostname };
+  }
+  async function generate(ai: boolean) {
+    setBusy(true);
+    setMsg("");
+    try {
+      const input = brief();
+      if (
+        !Number.isSafeInteger(tier.fee) ||
+        tier.fee <= 0 ||
+        tier.fee > 10000000 ||
+        !Number.isSafeInteger(other) ||
+        other < 0 ||
+        room <= 0 ||
+        !Number.isInteger(tier.aim) ||
+        tier.aim < tier.min ||
+        tier.aim > tier.max
+      )
+        throw Error("Check the fee, costs and seat target.");
+      let cat = category,
+        selected = tags;
+      if (ai) {
+        try {
+          const x = await call({
+            action: "suggest",
+            ...input,
+            tags: choices.slice(0, 250),
+          });
+          cat = x.category;
+          selected = x.tags;
+          setCategory(cat);
+          setTags(selected);
+          setMsg(
+            "Inferred from name and domain only. Check category and tags.",
+          );
+        } catch {
+          setMsg("AI unavailable. Used the visible category and tags.");
+        }
+      }
+      const bundles = contracts
+        .split("\n")
+        .filter((l) => l.trim())
+        .map((l) => {
+          const [price, ...handles] = l.trim().split(/[,\s]+/);
+          return {
+            rate: Number(price),
+            handles: handles.map((h) => h.replace(/^@/, "").toLowerCase()),
+          };
+        });
+      const options = rank(creators, policy, cat, selected, votes, bundles);
+      const deals = allocate(options, tier, room);
+      setPool(options);
+      setDraft({ ...input, tier, category: cat, margin, other, deals });
+      setSearch("");
+    } catch (e) {
+      setMsg(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function save() {
+    setBusy(true);
+    try {
+      await call({ action: "save", snapshot: draft });
+      setMsg("Saved a snapshot. Review is optional.");
+      await refresh();
+    } catch (e) {
+      setMsg(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  function download() {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(
+      new Blob([JSON.stringify(draft, null, 2)], { type: "application/json" }),
+    );
+    a.download = "campaign-draft.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  const ds = draft?.deals ?? [],
+    cost = spend(ds),
+    n = count(ds),
+    selectedHandles = new Set(
+      ds.flatMap((d) => d.members.map((m) => m.handle)),
+    );
+  const available = pool.filter(
+    (d) =>
+      !d.members.some((m) => selectedHandles.has(m.handle)) &&
+      d.members.some((m) =>
+        m.handle.includes(search.toLowerCase().replace(/^@/, "")),
+      ),
+  );
+  return (
+    <main className={styles.root}>
+      <div className={styles.line}>
+        <h1>Campaign Studio</h1>
+        <button aria-pressed={!review} onClick={() => setReview(false)}>
+          Build
+        </button>
+        <button aria-pressed={review} onClick={() => setReview(true)}>
+          Team review
+        </button>
+      </div>
+      {msg && <p role="status">{msg}</p>}
+      {review ? (
+        <section>
+          <h2>Review at your own pace</h2>
+          <p>
+            Keep or replace nudges future drafts in the same category. Neutral
+            clears your preference. No vote changes a saved list.
+          </p>
+          {!plans.length && (
+            <p>No snapshots loaded. Save a draft or refresh.</p>
+          )}
+          <button onClick={() => refresh().catch((e) => setMsg(message(e)))}>
+            Refresh
+          </button>
+          {plans.map((p) => (
+            <Review
+              key={p.id}
+              plan={p}
+              email={email}
+              onVote={async (v) => {
+                try {
+                  await call({ action: "vote", ...v });
+                  const update = (a: Decision[]) =>
+                    [
+                      v,
+                      ...a.filter(
+                        (x) =>
+                          !(
+                            x.planId === v.planId &&
+                            x.reviewer === email &&
+                            x.handle === v.handle
+                          ),
+                      ),
+                    ].slice(0, 1000);
+                  setVotes(update);
+                  setPlans((old) =>
+                    old.map((q) =>
+                      q.id === p.id
+                        ? { ...q, decisions: update(q.decisions) }
+                        : q,
+                    ),
+                  );
+                  setMsg("Preference recorded.");
+                } catch (e) {
+                  setMsg(message(e));
+                  throw e;
+                }
+              }}
+            />
+          ))}
+          {plans.length >= 10 && (
+            <button
+              onClick={() =>
+                refresh(plans[plans.length - 1].id).catch((e) =>
+                  setMsg(message(e)),
+                )
+              }
+            >
+              Load older snapshots
+            </button>
+          )}
+        </section>
+      ) : (
+        <>
+          <section>
+            <fieldset
+              disabled={busy}
+              onChange={() => {
+                setDraft(null);
+                setMsg("");
+              }}
+            >
+              <div className={styles.line}>
+                <label>
+                  Client
+                  <input
+                    value={client}
+                    maxLength={120}
+                    onChange={(e) => setClient(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Website
+                  <input
+                    value={url}
+                    placeholder="example.com"
+                    onChange={(e) => setUrl(e.target.value)}
+                  />
+                </label>
+                <label>
+                  View target
+                  <select
+                    value={tier.name}
+                    onChange={(e) =>
+                      setTier(
+                        policy.tiers.find((t) => t.name === e.target.value)!,
+                      )
+                    }
+                  >
+                    {policy.tiers.map((t) => (
+                      <option key={t.name}>{t.name}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <h2>{usd(room)} available for creators</h2>
+              <p>
+                {usd(tier.fee)} amplification fee · {usd(tier.repost)} reposts ·{" "}
+                {tier.min} to {tier.max} creators{" "}
+                {tier.high ? `· Confirm fee, up to ${usd(tier.high)}` : ""}
+              </p>
+              <label>
+                Target margin {margin}%
+                <input
+                  type="range"
+                  min={policy.margins.min}
+                  max={policy.margins.max}
+                  value={margin}
+                  onChange={(e) => setMargin(+e.target.value)}
+                />
+              </label>
+              <details>
+                <summary>Adjust terms, audience and bundles</summary>
+                <div className={styles.line}>
+                  <label>
+                    Actual fee ($)
+                    <input
+                      type="number"
+                      value={tier.fee}
+                      onChange={(e) =>
+                        setTier({ ...tier, fee: +e.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Other direct costs ($)
+                    <input
+                      type="number"
+                      value={other}
+                      onChange={(e) => setOther(+e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Creators
+                    <input
+                      type="number"
+                      min={tier.min}
+                      max={tier.max}
+                      value={tier.aim}
+                      onChange={(e) =>
+                        setTier({ ...tier, aim: +e.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Product
+                    <select
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                    >
+                      {categories.map((c) => (
+                        <option key={c}>{c}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <label>
+                  Relevant tags (multi-select)
+                  <select
+                    multiple
+                    value={tags}
+                    onChange={(e) =>
+                      setTags(
+                        Array.from(e.target.selectedOptions, (o) => o.value),
+                      )
+                    }
+                  >
+                    {choices.map((t) => (
+                      <option key={t}>{t}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  One agreement per line: total USD followed by all handles
+                  <textarea
+                    placeholder="1200 @first @second"
+                    value={contracts}
+                    onChange={(e) => setContracts(e.target.value)}
+                  />
+                </label>
+              </details>
+              <div className={styles.line}>
+                <button onClick={() => generate(true)}>
+                  Suggest fit and build
+                </button>
+                <button onClick={() => generate(false)}>
+                  Build with my settings
+                </button>
+              </div>
+            </fieldset>
+            <p>
+              AI receives the client name, domain and tag vocabulary, not rates.
+              Reposts cover the view target. All paid work needs appropriate
+              disclosure.
+            </p>
+          </section>
+          {draft && (
+            <section>
+              <h2>
+                {draft.client} · {draft.category}
+              </h2>
+              <p>
+                {tags.join(" · ") || "No matching tags selected"} · {n} creators
+                · {usd(cost)} spent · {usd(room - cost)} left ·{" "}
+                {(
+                  ((tier.fee - tier.repost - other - cost) * 100) /
+                  tier.fee
+                ).toFixed(1)}
+                % projected margin
+              </p>
+              {[
+                [`Reposts`, tier.repost],
+                [`Creators`, cost],
+                [`Other costs`, other],
+                [`Gross profit`, tier.fee - tier.repost - other - cost],
+              ].map(([label, value]) => (
+                <div className={styles.bar} key={label}>
+                  <span>{label}</span>
+                  <meter min={0} max={tier.fee} value={Number(value)} />
+                  <span>{usd(Number(value))}</span>
+                </div>
+              ))}
+              {n < tier.min && (
+                <p role="alert">
+                  Below package minimum. Check rates, bundles or budget before
+                  use.
+                </p>
+              )}
+              <p>
+                Draft only. Verify quote rates and shared agreements. Known
+                bundle-only accounts are held out until grouped. No creator
+                views credited.
+              </p>
+              <div className={styles.line}>
+                <button disabled={busy || !n} onClick={save}>
+                  Save for optional review
+                </button>
+                <button onClick={download}>Download JSON</button>
+              </div>
+              {ds.map((d) => (
+                <div className={styles.row} key={d.members[0].handle}>
+                  <div>
+                    {d.members.map((m) => (
+                      <p key={m.handle}>
+                        <strong>@{m.handle}</strong> {m.reason}
+                      </p>
+                    ))}
+                  </div>
+                  <span>
+                    {usd(d.rate)}
+                    {d.shared ? " total" : ""}
+                  </span>
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      setDraft({ ...draft, deals: ds.filter((x) => x !== d) })
+                    }
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+              <h3>Other priced options</h3>
+              <input
+                placeholder="Search handles"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              {available.slice(0, 12).map((d) => (
+                <div className={styles.row} key={d.members[0].handle}>
+                  <span>{d.members.map((m) => "@" + m.handle).join(", ")}</span>
+                  <span>{usd(d.rate)}</span>
+                  <button
+                    disabled={
+                      busy ||
+                      cost + d.rate > room ||
+                      n + d.members.length > tier.max
+                    }
+                    onClick={() => setDraft({ ...draft, deals: [...ds, d] })}
+                  >
+                    Add
+                  </button>
+                </div>
+              ))}
+            </section>
+          )}
+        </>
+      )}
+    </main>
+  );
+}
