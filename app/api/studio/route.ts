@@ -22,6 +22,11 @@ const brief = z.object({
 });
 const draft = brief.extend({
   tier,
+  method:z.enum(['Proven','Balanced','Audience fit']).optional(),
+  tags:z.array(z.string().max(100)).max(250).optional(),
+  reference:z.string().max(300).optional(),historyOn:z.boolean().optional(),
+  parentId:z.string().min(1).max(60).optional(),
+  locked:z.array(handle).max(200).optional(),
   category: z.string().refine((c) => categories.includes(c)),
   margin: z.number().int().min(0).max(100),
   other: z.number().int().min(0).max(10000000),
@@ -70,7 +75,7 @@ export async function GET(req: Request) {
     return reply({
       plans: plans.map((p) => ({
         id: p.id,
-        author: p.author,
+        author: p.author,createdAt:p.createdAt.toISOString(),
         snapshot: draft.parse(JSON.parse(p.snapshot)),
         decisions: p.decisions,
       })),
@@ -149,6 +154,9 @@ export async function POST(req: Request) {
         })) !== handles.length
       )
         return bad();
+      const locked=new Set(s.locked??[]);
+      if([...locked].some(h=>!handles.includes(h))||s.deals.some(d=>d.members.some(m=>locked.has(m.handle))&&!d.members.every(m=>locked.has(m.handle))))return bad();
+      if(s.parentId){const parent=await prisma.studioPlan.findUnique({where:{id:s.parentId}});if(!parent)return bad();const old=draft.parse(JSON.parse(parent.snapshot));if(old.client!==s.client||old.domain!==s.domain)return bad()}
       const p = await prisma.studioPlan.create({
         data: { author: gate.email, snapshot: JSON.stringify(s) },
       });

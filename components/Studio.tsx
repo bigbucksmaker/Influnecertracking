@@ -10,7 +10,6 @@ import {
   type Policy,
   type Creator,
   type Decision,
-  type Snapshot,
   type Deal,
 } from "@/lib/studio";
 import {
@@ -21,11 +20,23 @@ import {
   rosterCsv,
   type Roster,
 } from "@/lib/studio-draft";
+import StudioVersions from "./StudioVersions";
+import RosterLens from "./RosterLens";
+import {
+  keys,
+  methods,
+  retains,
+  scenario,
+  type Method,
+  type Revision,
+} from "@/lib/roster-scenarios";
+import { rosterWorkbook } from "@/lib/roster-workbook";
 import { Avatar } from "./ui";
 import RosterCompanions from "./RosterCompanions";
 import styles from "./Studio.module.css";
 type Plan = {
-  snapshot: Snapshot;
+  snapshot: Revision;
+  createdAt: string;
   id: string;
   author: string;
   decisions: Decision[];
@@ -177,7 +188,7 @@ export default function Studio({
   creators: (Creator & { picture: string | null; display: string | null })[];
   email: string;
 }) {
-  const [view, setView] = useState("Roster"),
+  const [view, setView] = useState("Explore"),
     [query, setQuery] = useState("");
   const people = new Map(creators.map((c) => [c.handle, c] as const));
   const [plans, setPlans] = useState<Plan[]>([]),
@@ -199,11 +210,33 @@ export default function Studio({
     [search, setSearch] = useState("");
   const [reference, setReference] = useState("");
   const [useHistory, setUseHistory] = useState(true);
+  const [locked, lock] = useState<Set<string>>(new Set()),
+    [versions, showVersions] = useState(false),
+    [method, choose] = useState<Method>("Proven"),
+    [parent, lineage] = useState<string | undefined>(),
+    [rawPool, setRawPool] = useState<Deal[]>([]);
+  const [applied, applyResearch] = useState(false);
+  const [research, found] = useState<{
+    source: string;
+    category: string;
+    summary: string;
+    audience: string;
+    tags: string[];
+  } | null>(null);
+  const [variants, offer] = useState<ReturnType<typeof scenario>[]>([]);
   const history = policy.history ?? [];
   const choices = Array.from(new Set(creators.flatMap((c) => c.tags))).sort();
   const room = budget(tier, margin, other);
   const termsOk = validTerms(tier, margin, other);
-  const draft = roster && priceDraft(roster, tier, margin, other);
+  const draft: Revision | null = roster && {
+    ...priceDraft(roster, tier, margin, other),
+    method,
+    tags,
+    locked: [...locked],
+    reference,
+    historyOn: useHistory,
+    parentId: parent,
+  };
   const issue = draft ? draftIssue(draft, room) : "";
   function allowDiscard() {
     return (
@@ -217,16 +250,27 @@ export default function Studio({
   function resetBrief() {
     if (!allowDiscard()) return false;
     setRoster(null);
+    lock(new Set());
+    offer([]);
+    lineage(undefined);
+    found(null);
+    applyResearch(false);
+    choose("Proven");
     setDirty(false);
     setMsg("");
     return true;
   }
   function markChanged() {
+    offer([]);
     setDirty(!!roster);
     setMsg("");
   }
   function editPicks(deals: Deal[]) {
     if (!roster || busy) return;
+    if (!retains(roster.deals, deals, locked)) {
+      setMsg("Unlock that agreement before removing or replacing it.");
+      return;
+    }
     setRoster({ ...roster, deals });
     markChanged();
   }
@@ -258,6 +302,174 @@ export default function Studio({
     )
       throw Error("Enter a client and valid website.");
     return { client: client.trim(), domain: parsed.hostname };
+  }
+  function toggle(d: Deal) {
+    const next = new Set(locked);
+    const pins = keys([d]);
+    const remove = pins.some((h) => next.has(h));
+    for (const h of pins)
+      if (remove) next.delete(h);
+      else next.add(h);
+    lock(next);
+    markChanged();
+  }
+  function build(pool: Deal[], mode: Method, topics: string[]) {
+    const hits = new Map(
+      creators.map(
+        (c) =>
+          [
+            c.handle,
+            c.tags.filter((t) => t !== "Roster" && topics.includes(t)).length,
+          ] as const,
+      ),
+    );
+    return scenario(
+      pool,
+      roster?.deals ?? [],
+      locked,
+      tier,
+      room,
+      mode,
+      hits,
+      allocate,
+    );
+  }
+  function alternatives() {
+    try {
+      offer(methods.map((m) => build(rawPool, m, tags)));
+    } catch (e) {
+      setMsg(message(e));
+    }
+  }
+  async function investigate() {
+    setBusy(true);
+    setMsg("Checking public homepage…");
+    found(null);
+    applyResearch(false);
+    try {
+      const r = await fetch("/api/studio/research", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          domain: brief().domain,
+          tags: choices.filter((t) => t !== "Roster").slice(0, 250),
+        }),
+      });
+      const data = await r.json();
+      if (!r.ok) throw Error(data.error || "Research unavailable.");
+      found(data);
+      setMsg("Review the excerpts before applying the suggested audience.");
+    } catch (e) {
+      setMsg(message(e) + " You can still build without research.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  function restore(p: { snapshot: Revision; id: string }) {
+    try {
+      const v = p.snapshot,
+        old = v.tier,
+        live = policy.tiers.find((t) => t.name === old.name);
+      if (
+        !live ||
+        live.repost !== old.repost ||
+        live.min !== old.min ||
+        live.max !== old.max ||
+        v.margin < policy.margins.min ||
+        v.margin > policy.margins.max
+      )
+        throw Error(
+          "Package terms changed. Inspect this version without restoring.",
+        );
+      const agreements = v.deals
+        .filter((d) => d.shared)
+        .map((d) => ({ rate: d.rate, handles: keys([d]) }));
+      const settings = v.historyOn ?? true;
+      const available = rank(
+        creators,
+        policy,
+        v.category,
+        v.tags ?? [],
+        votes,
+        agreements,
+        settings
+          ? { client: v.client, aim: old.aim, reference: v.reference }
+          : undefined,
+      );
+      const changed = v.deals.filter(
+        (d) =>
+          !d.shared &&
+          !available.some(
+            (x) =>
+              !x.shared &&
+              x.members[0].handle === d.members[0].handle &&
+              x.rate === d.rate,
+          ),
+      );
+      if (changed.length)
+        throw Error(
+          `Check current rates or availability for ${changed.map((d) => "@" + d.members[0].handle).join(", ")}. This snapshot remains read-only.`,
+        );
+      if (!allowDiscard()) return;
+      setClient(v.client);
+      setUrl(v.domain);
+      setCategory(v.category);
+      setTier(old);
+      setTags(v.tags ?? []);
+      setUseHistory(settings);
+      setReference(v.reference ?? "");
+      setMargin(v.margin);
+      setOther(v.other);
+      setContracts(
+        agreements.map((a) => `${a.rate} ${a.handles.join(" ")}`).join("\n"),
+      );
+      lock(new Set(v.locked ?? []));
+      choose(v.method ?? "Proven");
+      lineage(p.id);
+      found(null);
+      applyResearch(false);
+      offer([]);
+      const restoredHits = new Map(
+        creators.map(
+          (c) =>
+            [
+              c.handle,
+              c.tags.filter((t) => t !== "Roster" && v.tags?.includes(t))
+                .length,
+            ] as const,
+        ),
+      );
+      setPool(
+        scenario(
+          available,
+          [],
+          new Set(),
+          { ...old, aim: 0 },
+          0,
+          v.method ?? "Proven",
+          restoredHits,
+          allocate,
+        ).pool,
+      );
+      setRawPool(available);
+      setRoster({
+        client: v.client,
+        domain: v.domain,
+        category: v.category,
+        deals: v.deals,
+      });
+      setDirty(true);
+      setView("Explore");
+      setQuery("");
+      setSearch("");
+      showVersions(false);
+      setReview(false);
+      setMsg(
+        "Opened a copy. Verify saved bundle prices before reuse. Saving creates a new version.",
+      );
+    } catch (e) {
+      setMsg(message(e));
+    }
   }
   async function generate(ai: boolean) {
     setBusy(true);
@@ -313,10 +525,13 @@ export default function Studio({
           ? { client: input.client, aim: tier.aim, reference }
           : undefined,
       );
-      const deals = allocate(options, tier, room);
-      setView("Roster");
+      const result = build(options, method, selected),
+        deals = result.deals;
+      offer([]);
+      setRawPool(options);
+      setView("Explore");
       setQuery("");
-      setPool(options);
+      setPool(result.pool);
       setCategory(cat);
       setTags(selected);
       setRoster({ ...input, category: cat, deals });
@@ -335,9 +550,10 @@ export default function Studio({
     if (busy || !draft || issue) return;
     setBusy(true);
     try {
-      await call({ action: "save", snapshot: draft });
+      const saved = await call({ action: "save", snapshot: draft });
+      lineage(saved.id);
       setDirty(false);
-      setMsg("Saved a snapshot. Review is optional.");
+      setMsg("Saved a new version. Review is optional.");
       await refresh();
     } catch (e) {
       setMsg(message(e));
@@ -345,17 +561,19 @@ export default function Studio({
       setBusy(false);
     }
   }
-  function download(format: "json" | "csv") {
+  function download(format: "json" | "csv" | "xlsx") {
     if (busy || !draft || issue) return;
     const a = document.createElement("a");
     const csv = format === "csv";
     a.href = URL.createObjectURL(
-      new Blob(
-        [csv ? rosterCsv(draft, room) : JSON.stringify(draft, null, 2)],
-        {
-          type: csv ? "text/csv;charset=utf-8" : "application/json",
-        },
-      ),
+      format === "xlsx"
+        ? rosterWorkbook(draft, room)
+        : new Blob(
+            [csv ? rosterCsv(draft, room) : JSON.stringify(draft, null, 2)],
+            {
+              type: csv ? "text/csv;charset=utf-8" : "application/json",
+            },
+          ),
     );
     a.download = `campaign-draft.${format}`;
     a.click();
@@ -399,10 +617,34 @@ export default function Studio({
       <header className="intro">
         <h1>Campaign Studio</h1>
         <div className="switcher">
-          <button aria-pressed={!review} onClick={() => setReview(false)}>
+          <button
+            disabled={busy}
+            aria-pressed={!review && !versions}
+            onClick={() => {
+              showVersions(false);
+              setReview(false);
+            }}
+          >
             Build
           </button>
-          <button aria-pressed={review} onClick={() => setReview(true)}>
+          <button
+            disabled={busy}
+            aria-pressed={versions}
+            onClick={() => {
+              setReview(false);
+              showVersions(true);
+            }}
+          >
+            Versions
+          </button>
+          <button
+            disabled={busy}
+            aria-pressed={review}
+            onClick={() => {
+              showVersions(false);
+              setReview(true);
+            }}
+          >
             Team review
           </button>
         </div>
@@ -413,7 +655,17 @@ export default function Studio({
         )}
       </header>
       {msg && <p role="status">{msg}</p>}
-      {review ? (
+      {versions ? (
+        <StudioVersions
+          plans={plans}
+          current={draft}
+          load={restore}
+          busy={busy}
+          more={() =>
+            refresh(plans[plans.length - 1].id).catch((e) => setMsg(message(e)))
+          }
+        />
+      ) : review ? (
         <section>
           <h2>Review at your own pace</h2>
           <p>
@@ -521,6 +773,47 @@ export default function Studio({
                     </select>
                   </label>
                 </div>
+                <details>
+                  <summary>Research homepage · optional</summary>
+                  <p>
+                    Checks the public HTTPS homepage through the AI provider.
+                    Only the domain and available topic labels are sent. This
+                    can use provider credits.
+                  </p>
+                  <button type="button" onClick={investigate}>
+                    Read homepage
+                  </button>
+                  {research && (
+                    <div className={styles.context}>
+                      <a
+                        href={research.source}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {research.source} ↗
+                      </a>
+                      <p>Product: “{research.summary}”</p>
+                      <p>Audience: “{research.audience}”</p>
+                      <strong>
+                        {research.category} · {research.tags.join(" · ")}
+                      </strong>
+                      <button
+                        onClick={() => {
+                          if (!resetBrief()) return;
+                          setTags(research.tags);
+                          setCategory(research.category);
+                          found(research);
+                          applyResearch(true);
+                          setMsg(
+                            "Applied. Build with these settings to keep these topics.",
+                          );
+                        }}
+                      >
+                        Apply to brief
+                      </button>
+                    </div>
+                  )}
+                </details>
                 {history.length > 0 && (
                   <div className={styles.line}>
                     <label>
@@ -715,12 +1008,40 @@ export default function Studio({
                     }}
                   />
                 </label>
-                <button className={styles.build} onClick={() => generate(true)}>
-                  {busy ? "Working…" : "Build roster →"}
+                <label>
+                  Selection emphasis
+                  <select
+                    value={method}
+                    onChange={(e) => choose(e.target.value as Method)}
+                    disabled={!!roster}
+                  >
+                    {methods.map((m) => (
+                      <option key={m}>{m}</option>
+                    ))}
+                  </select>
+                </label>
+                <p>
+                  {roster
+                    ? "Compare strategies below. Locked agreements stay together on rebuild."
+                    : "Proven keeps the default ranking. Balanced and Audience fit add increasing weight to matching topics."}
+                </p>
+                <button
+                  className={styles.build}
+                  onClick={() => generate(!applied)}
+                >
+                  {busy
+                    ? "Working…"
+                    : applied
+                      ? "Build with reviewed topics →"
+                      : roster
+                        ? "Rebuild unlocked picks →"
+                        : "Build roster →"}
                 </button>
-                <button onClick={() => generate(false)}>
-                  Use manual settings
-                </button>
+                {!applied && (
+                  <button onClick={() => generate(false)}>
+                    Build with current settings
+                  </button>
+                )}
               </aside>
             </fieldset>
           </section>
@@ -781,7 +1102,13 @@ export default function Studio({
               )}
               <div className={styles.line}>
                 <button disabled={busy || !!issue} onClick={save}>
-                  Save for review
+                  Save version
+                </button>
+                <button
+                  disabled={busy || !!issue}
+                  onClick={() => download("xlsx")}
+                >
+                  Excel · internal
                 </button>
                 <button
                   disabled={busy || !!issue}
@@ -798,6 +1125,8 @@ export default function Studio({
               </div>
               <nav aria-label="Draft views" className={styles.tabs}>
                 {[
+                  "Explore",
+                  "Strategies",
                   "Roster",
                   "Add creators",
                   ...(model ? ["History", "Pairings"] : []),
@@ -811,6 +1140,83 @@ export default function Studio({
                   </button>
                 ))}
               </nav>
+              <p>
+                {method} · {locked.size} locked · All exports include internal
+                pricing.
+              </p>
+              {view === "Explore" && (
+                <RosterLens
+                  deals={ds}
+                  pool={pool}
+                  people={people}
+                  room={room}
+                  locked={locked}
+                  busy={busy || !termsOk}
+                  onChange={editPicks}
+                  onLock={toggle}
+                  tags={tags}
+                />
+              )}
+              {view === "Strategies" && (
+                <div className={styles.context}>
+                  <h3>Same terms, different priorities</h3>
+                  <p>
+                    Proven uses your base selection method. Balanced adds 7
+                    points per matching topic; Audience fit adds 20, each capped
+                    at three topics. These are planning weights, not measured
+                    outcomes. Locked picks and agreement costs stay intact.
+                  </p>
+                  {!tags.some((t) => t !== "Roster") && (
+                    <p>
+                      No specific audience topics selected. These approaches may
+                      produce identical picks.
+                    </p>
+                  )}
+                  <button disabled={busy || !termsOk} onClick={alternatives}>
+                    Compare three rosters
+                  </button>
+                  {variants.map((v) => {
+                    const next = keys(v.deals),
+                      added = next.filter((h) => !selectedHandles.has(h)),
+                      dropped = [...selectedHandles].filter(
+                        (h) => !next.includes(h),
+                      );
+                    return (
+                      <details key={v.method}>
+                        <summary>
+                          {v.method} · {next.length} creators ·{" "}
+                          {usd(spend(v.deals))} · {added.length} added ·{" "}
+                          {dropped.length} removed
+                        </summary>
+                        <p>
+                          Added:{" "}
+                          {added.map((h) => "@" + h).join(", ") || "None"}
+                        </p>
+                        <p>
+                          Removed:{" "}
+                          {dropped.map((h) => "@" + h).join(", ") || "None"}
+                        </p>
+                        <p>
+                          {usd(room - spend(v.deals))} remaining ·{" "}
+                          {next.length - added.length} retained
+                        </p>
+                        <button
+                          disabled={busy || next.length < tier.min}
+                          onClick={() => {
+                            if (!allowDiscard()) return;
+                            editPicks(v.deals);
+                            setPool(v.pool);
+                            choose(v.method);
+                            setView("Explore");
+                          }}
+                        >
+                          Use {v.method}
+                        </button>
+                      </details>
+                    );
+                  })}
+                </div>
+              )}
               {view === "History" && model && (
                 <div className={styles.context}>
                   <h3>Where this roster comes from</h3>
@@ -939,7 +1345,9 @@ export default function Studio({
                         {d.shared ? " total" : ""}
                       </span>
                       <button
-                        disabled={busy}
+                        disabled={
+                          busy || d.members.some((m) => locked.has(m.handle))
+                        }
                         onClick={() => editPicks(ds.filter((x) => x !== d))}
                       >
                         Remove
