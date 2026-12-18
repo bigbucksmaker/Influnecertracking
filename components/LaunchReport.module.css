@@ -1,0 +1,253 @@
+.root {
+  max-width: 1240px;
+  margin: auto;
+  color: #192b24;
+  line-height: 1.5;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.root a,
+.root summary {
+  color: #13624b;
+  font-weight: 600;
+  cursor: pointer;
+}
+.root h1 {
+  font-size: clamp(28px, 4vw, 46px);
+  line-height: 1.16;
+  font-weight: 600;
+  letter-spacing: -0.048em;
+  margin: 5px 0;
+}
+.root h2,
+.root h3 {
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+.root h3 {
+  font-size: 16px;
+  margin: 0 0 12px;
+}
+.root p,
+.root small,
+.stats span {
+  color: #596b62;
+  font-size: 13px;
+}
+.root p {
+  margin: 6px 0 16px;
+}
+.head small {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #16634f;
+  font-weight: 600;
+}
+.head,
+.row,
+.line,
+.tabs {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.head {
+  margin: 32px 0 20px;
+}
+.head > div {
+  flex: 1 1 300px;
+}
+.row > b {
+  font-size: 12px;
+  color: #486857;
+  font-weight: 500;
+}
+.root select,
+.root input[type="search"],
+.root button,
+.root a.primary {
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid #d9e2dc;
+  border-radius: 9px;
+  background: white;
+  padding: 10px 14px;
+  font: inherit;
+  cursor: pointer;
+}
+.root select {
+  width: min(340px, 100%);
+  text-overflow: ellipsis;
+}
+.tabs {
+  justify-content: flex-start;
+  gap: 5px;
+  border-bottom: 1px solid #dfe6e1;
+  margin-bottom: 22px;
+}
+.tabs button {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  border-bottom: 2px solid transparent;
+  color: #586960;
+  font-weight: 500;
+}
+.tabs button[aria-pressed="true"] {
+  border-color: #126047;
+  color: #114b3b;
+  font-weight: 600;
+}
+.root button:hover,
+.root summary:hover {
+  background: #edf6f0;
+}
+.root .primary,
+.root a.primary {
+  display: inline-block;
+  background: #15533f;
+  color: white;
+  border-color: #15533f;
+}
+.root .primary:hover {
+  background: #123b2e;
+}
+.root button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.root > section {
+  border-radius: 19px;
+  border: 1px solid #dce5df;
+  background: white;
+  padding: clamp(16px, 2.25vw, 30px);
+  margin: 0 0 20px;
+  box-shadow: 0 2px 5px #15271c04;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 20px 0 25px;
+  gap: 10px;
+}
+.stats > div {
+  background: #f6f8f7;
+  padding: 18px;
+  border-radius: 13px;
+}
+.stats > div:first-child {
+  background: #e7f5ed;
+  color: #11573e;
+}
+.stats strong {
+  display: block;
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  font-size: clamp(21px, 2.2vw, 32px);
+  margin: 5px 0;
+}
+.stats span {
+  font-size: 12px;
+}
+.split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 30px;
+}
+.split > div + div {
+  background: #faf9f4;
+  border-radius: 14px;
+  padding: 20px;
+  align-self: start;
+  max-height: 380px;
+  overflow: auto;
+}
+.root ul {
+  padding-left: 18px;
+  list-style: disc;
+}
+.root li {
+  margin-bottom: 6px;
+}
+.root details,
+.line,
+.compare > div {
+  border-top: 1px solid #e6eae7;
+  padding: 12px 0;
+}
+.root details:first-of-type,
+.compare {
+  margin-top: 18px;
+}
+.root article {
+  border-left: 3px solid #c4dfd0;
+  padding-left: 15px;
+  margin-top: 12px;
+}
+.compare > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+}
+.compare > div:first-child {
+  color: #15533f;
+}
+.root b {
+  font-weight: 600;
+}
+.root [role="alert"] {
+  color: #972d21;
+}
+@media (max-width: 900px) {
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .split {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+}
+@media (max-width: 560px) {
+  .tabs {
+    gap: 0;
+  }
+  .tabs button {
+    font-size: 12px;
+    padding: 10px 7px;
+  }
+  .stats {
+    gap: 6px;
+  }
+  .stats > div {
+    padding: 10px;
+  }
+  .stats strong {
+    font-size: clamp(16px, 4.7vw, 23px);
+  }
+  .root h2 {
+    font-size: 18px;
+  }
+  .root small,
+  .stats span,
+  .compare {
+    font-size: 11px;
+  }
+  .head {
+    margin: 20px 0;
+  }
+  .root > section {
+    padding: 12px;
+  }
+  .compare > div {
+    grid-template-columns: 1fr 1fr;
+  }
+  .compare > div > :first-child {
+    grid-column: 1/-1;
+    color: #596b62;
+  }
+}

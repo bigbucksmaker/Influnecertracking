@@ -623,6 +623,7 @@ export default function LaunchCommand({ query }: { query: string }) {
         <a href="/live">Live posts</a>
         <span>/</span>
         <b>Launch command centre</b>
+        {data?.selected && <a href={choiceURL(data.selected).replace("/command?","/reports?")}>Launch report ↗</a>}
         <a href="/campaigns/execution">Execution ↗</a>
       </div>
       <div className={s.controls}>
