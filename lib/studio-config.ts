@@ -21,6 +21,41 @@ export const tier = z
 const pct = z.number().int().min(0).max(100);
 export const schema = z
   .object({
+    history: z
+      .array(
+        z
+          .object({
+            date: z.string().date().optional(),
+            title: z.string().trim().min(1).max(90),
+            client: z.string().trim().min(1).max(80),
+            category: z.enum(["Hardware", "Frontier AI", "Software", "Other"]),
+            members: z
+              .record(
+                handle,
+                z.enum([
+                  "posted",
+                  "postedBundle",
+                  "paid",
+                  "paidBundle",
+                  "listed",
+                  "listedBundle",
+                  "unchecked",
+                  "uncheckedBundle",
+                ]),
+              )
+              .refine(
+                (m) =>
+                  Object.keys(m).length > 0 && Object.keys(m).length <= 500,
+              ),
+          })
+          .strict(),
+      )
+      .max(300)
+      .refine(
+        (a) => new Set(a.map((r) => r.title.toLowerCase())).size === a.length,
+        "Duplicate campaign title",
+      )
+      .optional(),
     margins: z
       .object({ min: pct, max: pct, initial: pct })
       .refine(

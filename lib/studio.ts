@@ -1,3 +1,97 @@
+export type PriorRoster = {
+  date?: string;
+  title: string;
+  client: string;
+  category: string;
+  members: Record<string, string>;
+};
+export type Context = { client: string; aim: number; reference?: string };
+const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+// Use bounded evidence, never an estimate of views or a guarantee of quality.
+export function historyModel(
+  history: PriorRoster[],
+  category: string,
+  ctx: Context,
+) {
+  const name = normalize(ctx.client);
+  const latest = Math.max(
+    0,
+    ...history.map((r) => (r.date ? Date.parse(r.date) : 0)),
+  );
+  const sources = history
+    .map((r) => {
+      const size = Object.keys(r.members).length;
+      const brand = normalize(r.client);
+      const repeat =
+        brand === name || (brand.length >= 5 && name.startsWith(brand));
+      const similar = category !== "Other" && category === r.category;
+      const recent = r.date
+        ? Math.pow(0.5, (latest - Date.parse(r.date)) / 86400000 / 45)
+        : 0.35;
+      const weight =
+        (0.4 + recent * 1.6) *
+          (0.45 +
+            (0.55 * Math.min(size, ctx.aim)) / Math.max(1, size, ctx.aim)) *
+          (1 + (similar ? 0.4 : 0) + (repeat ? 3 : 0)) +
+        (r.title === ctx.reference ? 9 : 0);
+      return { r, weight, brand, size };
+    })
+    .sort((a, b) => b.weight - a.weight);
+  const mass = sources.reduce((a, s) => a + s.weight, 0);
+  function evidence(handle: string) {
+    const brands = new Set<string>();
+    let posted = 0,
+      paid = 0,
+      total = 0,
+      weighted = 0,
+      shared = 0,
+      reference = false;
+    const examples: string[] = [];
+    for (const { r, weight, brand } of sources) {
+      if (!Object.hasOwn(r.members, handle)) continue;
+      const status = r.members[handle];
+      total++;
+      const grouped = status.endsWith("Bundle");
+      if (grouped) shared++;
+      const didPost = status.startsWith("posted");
+      const didPay = status.startsWith("paid");
+      if (didPost) posted++;
+      if (didPay) paid++;
+      if (didPost || didPay) {
+        brands.add(brand);
+        if (examples.length < 2) examples.push(r.title);
+      }
+      const strength =
+        (didPost
+          ? 1
+          : didPay
+            ? 0.9
+            : status.startsWith("unchecked")
+              ? 0.2
+              : 0.3) * (grouped ? 0.82 : 1);
+      if (ctx.reference === r.title && (didPost || didPay)) reference = true;
+      weighted += weight * strength;
+    }
+    const points = mass
+      ? (38 * weighted) / (mass + 2) +
+        9 * (1 - Math.exp(-brands.size / 6)) +
+        (reference ? 6 : 0)
+      : 0;
+    const summary = total
+      ? `${total} lists · ${posted} marked posted · ${paid} paid only${shared ? ` · ${shared} bundled` : ""}${examples.length ? " · " + examples.join(", ") : ""}`
+      : "No roster history";
+    return {
+      points,
+      summary,
+      total,
+      posted,
+      paid,
+      shared,
+      clients: brands.size,
+    };
+  }
+  return { sources, evidence };
+}
 export type Tier = {
   name: string;
   fee: number;
@@ -8,6 +102,7 @@ export type Tier = {
   high?: number;
 };
 export type Policy = {
+  history?: PriorRoster[];
   margins: { min: number; max: number; initial: number };
   tiers: Tier[];
   signals: Record<string, string>;
@@ -64,7 +159,12 @@ export function rank(
   tags: string[],
   decisions: Decision[],
   bundles: Bundle[],
+  context?: Context,
 ) {
+  const history =
+    context && policy.history?.length
+      ? historyModel(policy.history, category, context)
+      : null;
   const byName = new Map(creators.map((c) => [c.handle, c]));
   const grouped = new Set<string>();
   const result: Deal[] = [];
@@ -73,7 +173,9 @@ export function rank(
     const prior = Object.hasOwn(policy.signals, c.handle)
       ? policy.signals[c.handle]
       : "";
-    const hw = category === "Hardware" && policy.hardware.includes(c.handle);
+    const past = history?.evidence(c.handle);
+    const hw =
+      !history && category === "Hardware" && policy.hardware.includes(c.handle);
     const votes = decisions.filter(
       (v) =>
         v.handle === c.handle &&
@@ -82,6 +184,7 @@ export function rank(
     );
     const net = votes.reduce((s, v) => s + (v.verdict === "keep" ? 1 : -1), 0);
     const evidence = [
+      past?.summary,
       prior,
       hw ? "Previous hardware lists" : "",
       hits.join(", "),
@@ -94,11 +197,19 @@ export function rank(
       handle: c.handle,
       reason: evidence.filter(Boolean).join(" / ").slice(0, 300),
       score:
-        Math.min(24, hits.length * 12) +
+        (past?.points ?? 0) +
+        (history
+          ? Math.min(10, hits.length * 5)
+          : Math.min(24, hits.length * 12)) +
         (prior ? 18 : 0) +
         (hw ? 10 : 0) +
-        Math.max(-20, Math.min(20, net * 5)) +
-        (c.thin ? 0 : Math.min(12, Math.log2(1 + Math.max(0, c.engagement)))),
+        Math.max(-28, Math.min(28, net * (history ? 9 : 5))) +
+        (c.thin
+          ? 0
+          : Math.min(
+              history ? 6 : 12,
+              Math.log2(1 + Math.max(0, c.engagement)),
+            )),
     };
   }
   for (const b of bundles) {
