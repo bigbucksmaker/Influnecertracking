@@ -65,7 +65,10 @@ async function call(data?: object, before = "") {
       : { cache: "no-store" },
   );
   const json = await r.json();
-  if (!r.ok) throw Error(json.error || "Request failed");
+  if (!r.ok)
+    throw Error(
+      (json.error || "Request failed") + (json.code ? ` (${json.code})` : ""),
+    );
   return json;
 }
 function Review({
@@ -218,7 +221,46 @@ export default function Studio({
     [parent, lineage] = useState<string | undefined>(),
     [rawPool, setRawPool] = useState<Deal[]>([]);
   const [description, describe] = useState("");
-  const [applied, applyResearch] = useState(false);
+  const [audiences, setAudiences] = useState({ primary: "", secondary: "" });
+  const [suggested, setSuggested] = useState({ primary: "", secondary: "" });
+  const note = [
+    description.trim(),
+    audiences.primary.trim()
+      ? "Primary audience: " + audiences.primary.trim()
+      : "",
+    audiences.secondary.trim()
+      ? "Secondary audience: " + audiences.secondary.trim()
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  function resetSuggestions() {
+    setOrigin("");
+    setBriefError("");
+    setTags([]);
+    setCategory("Other");
+    setSuggested({ primary: "", secondary: "" });
+  }
+  function clearNotes() {
+    describe("");
+    setAudiences({ primary: "", secondary: "" });
+    setSuggested({ primary: "", secondary: "" });
+  }
+  const [origin, setOrigin] = useState("");
+  const applied = !!origin;
+  const [briefError, setBriefError] = useState("");
+  function clearProduct() {
+    clearNotes();
+    resetSuggestions();
+    found(null);
+    setReference("");
+  }
+  function editTopics() {
+    if (!resetBrief()) return false;
+    setOrigin("Team selection");
+    setBriefError("");
+    return true;
+  }
   const [research, found] = useState<{
     source: string;
     category: string;
@@ -298,8 +340,6 @@ export default function Studio({
     lock(new Set());
     offer([]);
     lineage(undefined);
-    found(null);
-    applyResearch(false);
     choose("Proven");
     setDirty(false);
     setMsg("");
@@ -391,8 +431,7 @@ export default function Studio({
   async function investigate() {
     setBusy(true);
     setMsg("Checking public homepage…");
-    found(null);
-    applyResearch(false);
+    if (origin !== "Homepage excerpts") found(null);
     try {
       const r = await fetch("/api/studio/research", {
         method: "POST",
@@ -467,7 +506,7 @@ export default function Studio({
         );
       if (!allowDiscard()) return;
       clearTrail();
-      describe("");
+      clearNotes();
       setClient(v.client);
       setUrl(v.domain);
       setCategory(v.category);
@@ -484,7 +523,8 @@ export default function Studio({
       choose(v.method ?? "Proven");
       lineage(p.id);
       found(null);
-      applyResearch(false);
+      setOrigin("Saved version");
+      setBriefError("");
       offer([]);
       const restoredHits = new Map(
         creators.map(
@@ -528,6 +568,41 @@ export default function Studio({
       setMsg(message(e));
     }
   }
+  async function classify() {
+    const input = brief();
+    const x = await call({
+      action: "suggest",
+      ...input,
+      description: description.trim() || undefined,
+      primary: audiences.primary.trim() || undefined,
+      secondary: audiences.secondary.trim() || undefined,
+      tags: choices.filter((t) => t !== "Roster").slice(0, 250),
+    });
+    setSuggested({ primary: x.primary || "", secondary: x.secondary || "" });
+    setCategory(x.category);
+    setTags(x.tags);
+    setOrigin(note ? "AI · manual description" : "AI · name and domain only");
+    setBriefError("");
+    return x as { category: string; tags: string[] };
+  }
+  function failed(e: unknown) {
+    setOrigin("");
+    setBriefError(
+      message(e) +
+        " No roster was built. Your inputs are still here. Retry or build with current settings to skip AI.",
+    );
+  }
+  async function previewBrief() {
+    setBusy(true);
+    setMsg("");
+    try {
+      await classify();
+    } catch (e) {
+      failed(e);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function generate(ai: boolean) {
     setBusy(true);
     setMsg("");
@@ -546,23 +621,20 @@ export default function Studio({
         selected = tags;
       if (ai) {
         try {
-          const x = await call({
-            action: "suggest",
-            description: description.trim() || undefined,
-            ...input,
-            tags: choices.slice(0, 250),
-          });
+          const x = await classify();
           cat = x.category;
           selected = x.tags;
-
-          setMsg(
-            description.trim()
-              ? "Used your description, not a verified website. Check category and tags."
-              : "Inferred from name and domain only. Check category and tags.",
-          );
-        } catch {
-          setMsg("AI unavailable. Used the visible category and tags.");
+        } catch (e) {
+          failed(e);
+          return;
         }
+      } else if (!origin) {
+        setOrigin(
+          note
+            ? "Current settings · description not used"
+            : "Current settings · no AI",
+        );
+        setBriefError("");
       }
       const bundles = contracts
         .split("\n")
@@ -806,7 +878,7 @@ export default function Studio({
                       maxLength={120}
                       onChange={(e) => {
                         if (resetBrief()) {
-                          describe("");
+                          clearProduct();
                           setClient(e.target.value);
                         }
                       }}
@@ -819,7 +891,7 @@ export default function Studio({
                       placeholder="example.com"
                       onChange={(e) => {
                         if (resetBrief()) {
-                          describe("");
+                          clearProduct();
                           setUrl(e.target.value);
                         }
                       }}
@@ -849,8 +921,14 @@ export default function Studio({
                     Only the domain and available topic labels are sent. This
                     can use provider credits.
                   </p>
-                  <button type="button" onClick={investigate}>
-                    Read homepage
+                  <button
+                    type="button"
+                    disabled={origin === "Homepage excerpts"}
+                    onClick={investigate}
+                  >
+                    {origin === "Homepage excerpts"
+                      ? "Homepage applied"
+                      : "Read homepage"}
                   </button>
                   {research && (
                     <div className={styles.context}>
@@ -877,7 +955,9 @@ export default function Studio({
                           setTags(research.tags);
                           setCategory(research.category);
                           found(research);
-                          applyResearch(true);
+                          setOrigin("Homepage excerpts");
+                          setBriefError("");
+                          clearNotes();
                           setMsg(
                             "Applied. Build with these settings to keep these topics.",
                           );
@@ -962,7 +1042,7 @@ export default function Studio({
                       <select
                         value={category}
                         onChange={(e) =>
-                          resetBrief() && setCategory(e.target.value)
+                          editTopics() && setCategory(e.target.value)
                         }
                       >
                         {categories.map((c) => (
@@ -977,7 +1057,7 @@ export default function Studio({
                       multiple
                       value={tags}
                       onChange={(e) =>
-                        resetBrief() &&
+                        editTopics() &&
                         setTags(
                           Array.from(e.target.selectedOptions, (o) => o.value),
                         )
@@ -1016,28 +1096,111 @@ export default function Studio({
                     />
                   </label>
                 </details>
-                {!roster && !applied && (
-                  <details>
-                    <summary>Describe the product manually</summary>
-                    <label>
-                      Public product details and intended audience
-                      <textarea
-                        maxLength={800}
-                        value={description}
-                        onChange={(e) => describe(e.target.value)}
-                        placeholder="What does the product do, and for whom?"
-                      />
-                    </label>
+                {!roster && (
+                  <section
+                    className={styles.context}
+                    aria-label="Campaign intelligence"
+                  >
+                    <h3>Campaign intelligence</h3>
                     <p>
-                      AI build sends this text with the name, domain and topic
-                      choices. Use public information only. This note is not
-                      saved. Build with current settings skips AI.
+                      {tier.name} views ·{" "}
+                      {useHistory
+                        ? reference ||
+                          `Automatic history (${history.length} lists)`
+                        : "History off"}
                     </p>
-                  </details>
+                    <p>
+                      <strong>{origin || "Not classified"}</strong> · {category}
+                    </p>
+                    <p>{tags.join(" · ") || "No topics selected"}</p>
+                    {note && (
+                      <p
+                        style={{
+                          whiteSpace: "pre-wrap",
+                          overflowWrap: "anywhere",
+                        }}
+                      >
+                        Your brief: {note}
+                      </p>
+                    )}
+                    {origin === "Homepage excerpts" && research && (
+                      <>
+                        <p>Product: {research.summary}</p>
+                        <p>
+                          Audience:{" "}
+                          {research.audience || "Not specified on the homepage"}
+                        </p>
+                      </>
+                    )}
+                    <details>
+                      <summary>Describe the product manually</summary>
+                      <label>
+                        Product description
+                        <textarea
+                          maxLength={800}
+                          placeholder="What does the product do, and for whom?"
+                          value={description}
+                          onChange={(e) => {
+                            describe(e.target.value);
+                            resetSuggestions();
+                          }}
+                        />
+                      </label>
+                      <div className={styles.line}>
+                        {(["primary", "secondary"] as const).map((k) => (
+                          <label key={k}>
+                            {k === "primary"
+                              ? "Primary audience"
+                              : "Secondary audience"}
+                            <input
+                              maxLength={120}
+                              value={audiences[k]}
+                              placeholder={
+                                k === "primary"
+                                  ? "Who needs this most?"
+                                  : "Optional"
+                              }
+                              onChange={(e) => {
+                                setAudiences({
+                                  ...audiences,
+                                  [k]: e.target.value,
+                                });
+                                resetSuggestions();
+                              }}
+                            />
+                          </label>
+                        ))}
+                      </div>
+                      <p>
+                        Changing this note resets suggested topics. Only public
+                        details, please. The note goes to AI for classification
+                        and is not saved.
+                      </p>
+                    </details>
+                    <button type="button" onClick={previewBrief}>
+                      {note
+                        ? "Preview description topics"
+                        : "Preview name and domain topics"}
+                    </button>
+                    {origin.startsWith("AI") &&
+                      (suggested.primary || suggested.secondary) && (
+                        <p>
+                          Audience suggestions (not verified):{" "}
+                          {[suggested.primary, suggested.secondary]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      )}
+                    <p>
+                      Only category and topics affect matching directly. Edit
+                      them under Adjust terms, audience and bundles.
+                    </p>
+                  </section>
                 )}
                 <p className={styles.disclosure}>
-                  AI receives the client name, domain, optional description and
-                  available tags, not directory rates. Disclose paid work.
+                  AI receives the client name, domain, optional description,
+                  audience notes and available tags, not directory rates.
+                  Disclose paid work.
                 </p>
               </div>
               <aside className={styles.estimate}>
@@ -1118,6 +1281,7 @@ export default function Studio({
                     ? "Refine below for the fewest changes. Regenerate to reconsider all unlocked picks."
                     : "Proven keeps the default ranking. Balanced and Audience fit add increasing weight to matching topics."}
                 </p>
+                {briefError && <p role="alert">{briefError}</p>}
                 <button
                   className={styles.build}
                   onClick={() => generate(!roster && !applied)}
@@ -1127,7 +1291,7 @@ export default function Studio({
                     : roster
                       ? "Regenerate unlocked picks →"
                       : applied
-                        ? "Build with reviewed topics →"
+                        ? "Build with selected topics →"
                         : "Build roster →"}
                 </button>
                 {!applied && !roster && (
@@ -1157,7 +1321,9 @@ export default function Studio({
               <h2 id="draft-summary" tabIndex={-1}>
                 {draft.client} <small> / {draft.category}</small>
               </h2>
-              <p>{tags.join(" · ") || "No matching tags selected"}</p>
+              <p>
+                {origin} · {tags.join(" · ") || "No matching tags selected"}
+              </p>
               <div className={styles.totals}>
                 {[
                   ["Creators", n],

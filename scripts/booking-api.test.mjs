@@ -49,9 +49,13 @@ const db = {
   },
   studioPlan: { create: async () => ({ id: String(++saves) }) },
 };
+let response, failure, sent;
 const provider = () => ({
   messages: {
     create: async (p) => {
+      sent = p;
+      if (failure) throw failure;
+      if (response) return response;
       description = JSON.parse(p.messages[0].content).description;
       return {
         content: [
@@ -126,3 +130,56 @@ assert.equal(
   400,
 );
 console.log("Save enforcement, changed rates and manual brief passed");
+
+const input = {
+  category: "Software",
+  tags: ["Design", "Design"],
+  primary: "Design teams",
+};
+const block = { type: "tool_use", name: "classify_brief", input };
+response = { stop_reason: "tool_use", content: [{ type: "thinking" }, block] };
+assert.deepEqual(
+  await (await run({ ...brief, primary: "Design teams", rates: [999] })).json(),
+  { ...input, tags: ["Design"] },
+);
+assert.equal(sent.tool_choice.name, block.name);
+assert.deepEqual(JSON.parse(sent.messages[0].content), {
+  client: brief.client,
+  domain: brief.domain,
+  tags: brief.tags,
+  description: brief.description,
+  primary: "Design teams",
+});
+response = {
+  stop_reason: "end_turn",
+  content: [
+    { type: "text", text: "```json\n" + JSON.stringify(input) + "\n```" },
+  ],
+};
+assert.equal((await run(brief)).status, 200);
+for (const [content, code] of [
+  [[block, block], "BRIEF_FORMAT"],
+  [[{ ...block, input: { ...input, tags: ["Imaginary"] } }], "BRIEF_TOPICS"],
+  [[{ ...block, input: { ...input, category: "UNKNOWN" } }], "BRIEF_LABELS"],
+  [[{ type: "text", text: "not json" }], "BRIEF_JSON"],
+]) {
+  response = { stop_reason: "end_turn", content };
+  const r = await run(brief);
+  assert.equal(r.status, 422);
+  assert.equal((await r.json()).code, code);
+}
+response = { stop_reason: "max_tokens" };
+assert.equal((await (await run(brief)).json()).code, "BRIEF_TRUNCATED");
+for (const [status, code] of [
+  [429, "BRIEF_LIMIT"],
+  [400, "BRIEF_REJECTED"],
+  [503, "BRIEF_UNAVAILABLE"],
+]) {
+  failure = { status, message: "private provider message" };
+  const r = await (await run(brief)).json();
+  assert.equal(r.code, code);
+  assert.ok(!JSON.stringify(r).includes(failure.message));
+}
+console.log(
+  "Structured classification, privacy, controlled topics and error codes passed",
+);
