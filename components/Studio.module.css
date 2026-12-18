@@ -146,3 +146,41 @@
 .context summary {
   font-size: 14px;
 }
+.companion {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(170px, auto);
+  gap: 24px;
+  align-items: start;
+  padding: 18px 0;
+  border-top: 1px solid var(--edge);
+  overflow-wrap: anywhere;
+}
+.companion details {
+  border: none;
+  margin: 4px 0 0;
+}
+.companion summary {
+  font-weight: 500;
+  font-size: 12px;
+  padding: 6px 0;
+}
+.compare {
+  display: grid;
+  gap: 4px;
+  max-width: 220px;
+  margin: 12px 0;
+}
+.compare div {
+  height: 5px;
+  border-radius: 3px;
+  background: #171717;
+}
+.compare div + div {
+  background: #bcbcbc;
+}
+@media (max-width: 680px) {
+  .companion {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}
