@@ -1,3 +1,4 @@
+import { baselineAt } from "./observation";
 import { prisma } from "./db";
 import { Prisma } from "@prisma/client";
 import { getSettings } from "./settings";
@@ -90,22 +91,7 @@ function weeklyMedianSparkline(
   });
 }
 
-function findClosest(
-  snaps: { capturedAt: Date; followers: number }[],
-  targetMs: number,
-): number | null {
-  if (snaps.length === 0) return null;
-  let best: { capturedAt: Date; followers: number } | null = null;
-  let bestDiff = Infinity;
-  for (const s of snaps) {
-    const diff = Math.abs(s.capturedAt.getTime() - targetMs);
-    if (diff < bestDiff) {
-      bestDiff = diff;
-      best = s;
-    }
-  }
-  return best ? best.followers : null;
-}
+
 
 /**
  * Latest PostSnapshot per post, fetched FLAT (DISTINCT ON over an id temp
@@ -164,7 +150,7 @@ export async function computeLeaderboard(settingsArg?: AppSettings): Promise<Lea
 
   // profile snapshots within 30d (for 7d / 30d growth baselines)
   const histSnaps = await prisma.accountSnapshot.findMany({
-    where: { account: { status: "active" }, capturedAt: { gte: new Date(monthAgo) } },
+    where: { account: { status: "active" }, capturedAt: { gte: new Date(monthAgo - DAY_MS) } },
     orderBy: { capturedAt: "asc" },
     select: { accountId: true, followers: true, capturedAt: true },
   });
@@ -217,8 +203,8 @@ export async function computeLeaderboard(settingsArg?: AppSettings): Promise<Lea
     const following = latest?.following ?? null;
     const hist = histByAccount.get(a.id) ?? [];
 
-    const f7 = currentFollowers != null ? findClosest(hist, weekAgo) : null;
-    const f30 = currentFollowers != null ? findClosest(hist, monthAgo) : null;
+    const f7 = currentFollowers != null ? baselineAt(hist, weekAgo) : null;
+    const f30 = currentFollowers != null ? baselineAt(hist, monthAgo) : null;
     const followerGrowth7d = currentFollowers != null && f7 != null ? currentFollowers - f7 : null;
     const followerGrowth30d = currentFollowers != null && f30 != null ? currentFollowers - f30 : null;
     const followerGrowth7dPct =
