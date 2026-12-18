@@ -21,6 +21,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
   const linked=await prisma.campaignExecution.findUnique({where:{campaignId:id},select:{campaignId:true}}).catch(()=>null);
   return (<>
     {linked&&<a href={'/campaigns/execution?id='+encodeURIComponent(id)} className="inline-block mb-4 font-medium underline">Open confirmations and deliverables →</a>}
+    <a className="inline-block underline mb-4 mx-2" href={"/command?campaign="+encodeURIComponent(id)}>Launch command centre →</a>
     <CampaignDetail
       campaign={campaign}
       underdeliverThreshold={settings.underdeliverThreshold}

@@ -13,6 +13,7 @@ export default async function LivePage() {
       <PageHeader
         title="Live posts" description="Follow views, engagement and new quote posts as a launch unfolds."
       />
+      <a className="inline-block underline mb-5" href="/command">Launch command centre →</a>
       <LiveTrackersManager
         trackers={trackers}
         campaigns={campaigns.filter((c) => c.status === "active").map((c) => ({ id: c.id, name: c.name }))}

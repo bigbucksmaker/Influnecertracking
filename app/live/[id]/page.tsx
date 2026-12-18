@@ -9,5 +9,5 @@ export default async function LiveTrackerPage({ params }: { params: Promise<{ id
   const { id } = await params;
   const payload = await getTrackerPayload(id);
   if (!payload) notFound();
-  return <LivePanel initial={payload} />;
+  return <><a className="inline-block underline mb-5" href={"/command?tracker="+encodeURIComponent(id)}>Launch command centre →</a><LivePanel initial={payload} /></>;
 }

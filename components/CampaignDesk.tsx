@@ -285,6 +285,7 @@ export default function CampaignDesk({ query }: { query: string }) {
             <a href={"/campaigns/" + encodeURIComponent(run.id)}>
               Campaign analytics ↗
             </a>
+            <a href={"/command?campaign="+encodeURIComponent(run.id)}>Launch command centre ↗</a>
             <button disabled={busy} onClick={() => location.reload()}>
               Refresh activity
             </button>
