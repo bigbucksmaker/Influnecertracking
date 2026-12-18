@@ -429,11 +429,12 @@ export function LeaderboardTable({
   }
 
   async function saveRates(accountId: string, r: Rates) {
-    await fetch(`/api/accounts/${accountId}`, {
+    const response=await fetch(`/api/accounts/${accountId}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(r),
     });
+    if(!response.ok)throw new Error("Rate update failed");
     setRows((prev) =>
       prev.map((row) => (row.accountId === accountId ? { ...row, ...r } : row)),
     );

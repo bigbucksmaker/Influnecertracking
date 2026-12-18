@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {observationWindow,withinRange} from "@/lib/observation";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { clsx } from "clsx";
@@ -48,17 +49,10 @@ function elapsed(fromIso: string, toIso?: string | null): string {
 
 /** Delta of a metric over the trailing `windowMin` minutes of the series. */
 function windowDelta(series: LiveSeriesPoint[], key: keyof LiveSeriesPoint, windowMin: number): number | null {
-  if (series.length < 2) return null;
-  const last = series[series.length - 1];
-  const target = new Date(last.t).getTime() - windowMin * 60_000;
-  let ref = series[0];
-  for (const p of series) {
-    if (new Date(p.t).getTime() <= target) ref = p;
-    else break;
-  }
-  const spanMin = (new Date(last.t).getTime() - new Date(ref.t).getTime()) / 60_000;
-  if (spanMin <= 0) return null;
-  return (Number(last[key]) - Number(ref[key])) as number;
+  const sample=observationWindow(series,windowMin);
+  if(!sample)return null;
+  const delta=Number(sample.last[key])-Number(sample.ref[key]);
+  return delta;
 }
 
 /** rAF ease-out tween towards a target number (for readouts that jump per refresh). */
@@ -110,17 +104,10 @@ function PulseDot({ cx, cy }: { cx?: number; cy?: number }) {
 
 /** Per-minute pace over the trailing window. */
 function pace(series: LiveSeriesPoint[], key: keyof LiveSeriesPoint, windowMin: number): number | null {
-  if (series.length < 2) return null;
-  const last = series[series.length - 1];
-  const target = new Date(last.t).getTime() - windowMin * 60_000;
-  let ref = series[0];
-  for (const p of series) {
-    if (new Date(p.t).getTime() <= target) ref = p;
-    else break;
-  }
-  const spanMin = (new Date(last.t).getTime() - new Date(ref.t).getTime()) / 60_000;
-  if (spanMin <= 0) return null;
-  return (Number(last[key]) - Number(ref[key])) / spanMin;
+  const sample=observationWindow(series,windowMin);
+  if(!sample)return null;
+  const delta=Number(sample.last[key])-Number(sample.ref[key]);
+  return delta/sample.spanMin;
 }
 
 export function LivePanel({ initial, publicToken }: { initial: LivePayload; publicToken?: string }) {
@@ -135,6 +122,7 @@ export function LivePanel({ initial, publicToken }: { initial: LivePayload; publ
   const [reports, setReports] = useState<{ id: string; headline: string }[]>([]);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  const [shown,setShown]=useState(60);
   const { tracker, series, quotes, quoteTotals } = data;
   const live = tracker.status === "live";
 
@@ -295,18 +283,15 @@ export function LivePanel({ initial, publicToken }: { initial: LivePayload; publ
         engPerMin: Math.max(0, Math.round(((series[i].engagements - series[j].engagements) / dtMin) * 10) / 10),
       });
     }
-    return out.slice(-720);
+    return out;
   }, [series]);
   const lastPulse = pulse.length ? pulse[pulse.length - 1] : null;
 
   // Timeline range: presets narrow every chart; the brush under the pulse
   // gives free-form zoom within the visible range.
   const [rangeMin, setRangeMin] = useState<number | null>(null);
-  const inRange = useMemo(() => {
-    if (rangeMin == null) return () => true;
-    const cutoff = Date.now() - rangeMin * 60_000;
-    return (t: string) => new Date(t).getTime() >= cutoff;
-  }, [rangeMin]);
+  const endTime=series.at(-1)?.t;
+  const inRange=useMemo(()=>withinRange(endTime,rangeMin),[endTime,rangeMin]);
   const visSeries = useMemo(() => series.filter((p) => inRange(p.t)), [series, inRange]);
   const visPulse = useMemo(() => pulse.filter((p) => inRange(p.t)), [pulse, inRange]);
   const lastVisPulse = visPulse.length ? visPulse[visPulse.length - 1] : null;
@@ -520,12 +505,19 @@ export function LivePanel({ initial, publicToken }: { initial: LivePayload; publ
             {quoteTotals.count} <span className="text-sm text-subtle">QTs</span>
           </div>
           <div className="mt-1 text-xs text-subtle">
-            <b className="text-money-400">{quoteTotals.rosterCount} roster</b> ·{" "}
+            <b className="text-money-400">{quoteTotals.rosterCount} list matches</b> ·{" "}
             {formatNumber(quoteTotals.totalViews)} combined QT views
           </div>
         </Card>
       </div>
 
+      <Card className="p-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="font-semibold">Quote activity</h2><span className="text-xs text-subtle">{latest?`Last sample ${hhmm(latest.t)}`:'No sample yet'} · {data.truncated?'Latest 2,000 samples':`${series.length} samples`}</span></div>
+        <p className="mt-2 text-sm">{quoteTotals.count} discovered · {latest?.quotes??'Unknown'} reported by X</p>
+        {quoteTotals.totalViews>0&&<><div className="my-3 h-2 overflow-hidden rounded-full bg-surface-3"><div className="h-full bg-money" style={{width:`${100*quoteTotals.rosterViews/quoteTotals.totalViews}%`}}/></div><p className="text-sm">List matches: {formatNumber(quoteTotals.rosterViews)} of {formatNumber(quoteTotals.totalViews)} observed quote views ({Math.round(100*quoteTotals.rosterViews/quoteTotals.totalViews)}%)</p></>}
+        <p className="mt-2 text-xs text-subtle">Matches use linked shortlists or the watchlist, not confirmed bookings. Quote views can overlap and do not count toward the main post. Discovery may be incomplete.</p>
+        {series.length>1&&viewsPace5==null&&<p className="mt-2 text-xs text-warn">Not enough recent samples for a five-minute pace.</p>}
+      </Card>
       {/* Pulse — the heartbeat monitor (hero) */}
       <Card className="relative overflow-hidden p-4">
         <span aria-hidden className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-pos/60 via-pos/20 to-transparent" />
@@ -533,7 +525,7 @@ export function LivePanel({ initial, publicToken }: { initial: LivePayload; publ
           <div className="flex items-center gap-2 text-xs font-medium text-subtle">
             <span className={clsx("h-1.5 w-1.5 rounded-full bg-pos", live && "animate-pulse-soft")} />
             Pulse — views per minute
-            <span className="text-subtle/70">· 90s sliding window · teal = engagements/min</span>
+            <span className="text-subtle/70">· trailing sample, target 90s · teal = engagements/min</span>
           </div>
           <div className="flex items-center gap-2">
             <div className="flex overflow-hidden rounded-lg border border-line text-[10.5px]">
@@ -541,7 +533,7 @@ export function LivePanel({ initial, publicToken }: { initial: LivePayload; publ
                 { m: 15, label: "15m" },
                 { m: 60, label: "1h" },
                 { m: 360, label: "6h" },
-                { m: null, label: "All" },
+                { m: null, label: data.truncated?"Recent":"All" },
               ].map((o) => (
                 <button
                   key={o.label}
@@ -558,7 +550,7 @@ export function LivePanel({ initial, publicToken }: { initial: LivePayload; publ
             {lastPulse && (
               <div className="font-mono text-lg font-semibold tabular-nums text-pos">
                 {formatNumber(Math.round(animatedPulse ?? lastPulse.viewsPerMin))}
-                <span className="ml-1 text-xs font-normal text-subtle">/min now</span>
+                <span className="ml-1 text-xs font-normal text-subtle">/min at last sample</span>
               </div>
             )}
           </div>
@@ -566,7 +558,7 @@ export function LivePanel({ initial, publicToken }: { initial: LivePayload; publ
         {visPulse.length < 2 ? (
           <EmptyChart />
         ) : (
-          <div className="pulse-chart relative overflow-hidden rounded-lg bg-black/25">
+          <div className="pulse-chart relative overflow-hidden rounded-lg bg-surface-2">
             <ResponsiveContainer width="100%" height={290}>
               <ComposedChart data={visPulse}>
               <defs>
@@ -575,7 +567,7 @@ export function LivePanel({ initial, publicToken }: { initial: LivePayload; publ
                   <stop offset="100%" stopColor="#37C08A" stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1A1D24" />
+              <CartesianGrid strokeDasharray="3 3" stroke="#dedede" />
               <XAxis dataKey="t" tickFormatter={hhmm} minTickGap={48} tick={{ fontSize: 11 }} />
               <YAxis tickFormatter={(v) => formatNumber(v)} width={48} tick={{ fontSize: 11 }} />
               <Tooltip
@@ -641,7 +633,7 @@ export function LivePanel({ initial, publicToken }: { initial: LivePayload; publ
                     <stop offset="100%" stopColor="#7C6DF7" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#23272F" />
+                <CartesianGrid strokeDasharray="3 3" stroke="#dedede" />
                 <XAxis dataKey="t" tickFormatter={hhmm} minTickGap={40} tick={{ fontSize: 11 }} />
                 <YAxis tickFormatter={viewsAxisFmt} width={70} tick={{ fontSize: 11 }} domain={["auto", "auto"]} />
                 <Tooltip {...TOOLTIP_STYLE} formatter={(v: number) => formatFull(v)} labelFormatter={hhmm} />
@@ -664,7 +656,7 @@ export function LivePanel({ initial, publicToken }: { initial: LivePayload; publ
                     <stop offset="100%" stopColor="#2AC8B5" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#23272F" />
+                <CartesianGrid strokeDasharray="3 3" stroke="#dedede" />
                 <XAxis dataKey="t" tickFormatter={hhmm} minTickGap={40} tick={{ fontSize: 11 }} />
                 <YAxis tickFormatter={engAxisFmt} width={70} tick={{ fontSize: 11 }} domain={["auto", "auto"]} />
                 <Tooltip {...TOOLTIP_STYLE} formatter={(v: number) => formatFull(v)} labelFormatter={hhmm} />
@@ -680,10 +672,10 @@ export function LivePanel({ initial, publicToken }: { initial: LivePayload; publ
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3">
           <h2 className="text-sm font-semibold text-fg">
             Quote-tweet feed{" "}
-            <span className="font-normal text-subtle">· newest first · roster creators highlighted</span>
+            <span className="font-normal text-subtle">· newest first · list matches highlighted</span>
           </h2>
           <span className="text-xs text-subtle">
-            checked every ~4 min · {quoteTotals.count} found
+            {data.quoteCheckedAt?`Last check ${hhmm(data.quoteCheckedAt)}`:"Awaiting first check"} · {quoteTotals.count} found
           </span>
         </div>
         {quotes.length === 0 ? (
@@ -692,11 +684,13 @@ export function LivePanel({ initial, publicToken }: { initial: LivePayload; publ
           </p>
         ) : (
           <ul className="divide-y divide-line-soft">
-            {quotes.slice(0, 60).map((q) => (
+            {quotes.slice(0, shown).map((q) => (
               <QuoteRow key={q.tweetId} q={q} external={isPublic} />
             ))}
           </ul>
         )}
+        {shown<quotes.length&&<button className="m-4 rounded-full border border-line px-4 py-2 text-sm" onClick={()=>setShown(n=>n+60)}>Show more quotes</button>}
+        {quoteTotals.count>quotes.length&&<p className="p-4 text-xs text-subtle">Feed limited to the latest {quotes.length} quotes. Totals include all discovered quotes.</p>}
       </Card>
     </div>
   );
@@ -763,7 +757,7 @@ function QuoteRow({ q, external = false }: { q: LiveQuoteView; external?: boolea
               @{q.authorUsername}
             </Link>
           )}
-          {q.isRoster && <Badge color="teal">roster</Badge>}
+          {q.isRoster && <Badge color="teal">list match</Badge>}
           <span className="text-xs text-subtle">· {relativeTime(q.postedAt)}</span>
         </div>
         <a href={q.url ?? undefined} target="_blank" rel="noreferrer" className="line-clamp-1 text-xs text-muted hover:underline">

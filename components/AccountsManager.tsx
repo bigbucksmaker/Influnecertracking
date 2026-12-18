@@ -23,6 +23,7 @@ export function AccountsManager({
   const [rateTh, setRateTh] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [backfillId,setBackfillId]=useState<string|null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   async function refresh() {
@@ -96,8 +97,18 @@ export function AccountsManager({
       }),
     );
 
-  const runBackfill = (a: AccountOverview) =>
-    act(a.id, () => fetch(`/api/accounts/${a.id}/backfill`, { method: "POST" }));
+  const runBackfill = async (a:AccountOverview)=>{
+    if(busyId)return;
+    setBackfillId(a.id);setBusyId(a.id);setMsg(null);
+    try{
+      const response=await fetch(`/api/accounts/${a.id}/backfill`,{method:'POST'});
+      const data=await response.json().catch(()=>null);
+      const result=data?.result;
+      setMsg(response.ok&&result?.ok?`@${a.username}: backfill complete. ${result.posts} eligible post observations.`:`@${a.username}: incomplete history. Check provider availability before retrying.`);
+      await refresh();
+    }catch{setMsg(`@${a.username}: could not confirm completion. Refresh before retrying.`)}
+    finally{setBackfillId(null);setBusyId(null)}
+  };
 
   const remove = async (a: AccountOverview) => {
     if (
@@ -186,10 +197,11 @@ export function AccountsManager({
               {busy ? "Adding…" : "Add to watchlist"}
             </button>
           </div>
-          {msg && <div className="rounded-lg bg-surface-2 p-2 text-xs text-muted">{msg}</div>}
+
         </form>
       </details>
 
+      {msg&&<p role="status" className="text-sm text-muted">{msg}</p>}
       <Card className="overflow-hidden">
         <div className="flex flex-wrap gap-3 items-center justify-between border-b border-line px-5 py-3">
           <h2 className="text-sm font-semibold text-fg">
@@ -256,25 +268,25 @@ export function AccountsManager({
                     <div className="flex items-center justify-end gap-2 text-xs">
                       <button
                         onClick={() => runBackfill(a)}
-                        disabled={busyId === a.id}
+                        disabled={busyId !== null}
                         className="text-muted hover:text-accent-400 disabled:opacity-50"
                       >
-                        Backfill
+                        {backfillId===a.id?"Fetching…":"Backfill"}
                       </button>
                       <button
                         onClick={() => toggleStatus(a)}
-                        disabled={busyId === a.id}
+                        disabled={busyId !== null}
                         className="text-muted hover:text-warn disabled:opacity-50"
                       >
                         {a.status === "active" ? "Pause" : "Resume"}
                       </button>
                       <button
                         onClick={() => remove(a)}
-                        disabled={busyId === a.id}
+                        disabled={busyId !== null}
                         className="rounded-md border border-neg/40 px-2 py-1 font-medium text-neg hover:bg-neg-soft disabled:opacity-50"
                         title={`Delete @${a.username} and all its data`}
                       >
-                        {busyId === a.id ? "Removing…" : "Remove"}
+                        Remove
                       </button>
                     </div>
                   </td>
