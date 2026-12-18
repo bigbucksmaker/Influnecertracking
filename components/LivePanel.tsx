@@ -2,17 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {observationWindow,withinRange} from "@/lib/observation";
+import { cumulativeReadings } from "@/lib/launch-window";
+import { LaunchTimeline } from "./LaunchTimeline";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { clsx } from "clsx";
 import {
   Area,
   AreaChart,
-  Brush,
   CartesianGrid,
-  ComposedChart,
-  Line,
-  ReferenceDot,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -33,9 +31,9 @@ function axisFormatter(values: number[]): (v: number) => string {
   return max - min < Math.max(1000, max * 0.02) ? (v) => formatFull(v) : (v) => formatNumber(v);
 }
 
-function hhmm(t: string): string {
+function hhmm(t: string|number): string {
   const d = new Date(t);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
 }
 
 function elapsed(fromIso: string, toIso?: string | null): string {
@@ -53,53 +51,6 @@ function windowDelta(series: LiveSeriesPoint[], key: keyof LiveSeriesPoint, wind
   if(!sample)return null;
   const delta=Number(sample.last[key])-Number(sample.ref[key]);
   return delta;
-}
-
-/** rAF ease-out tween towards a target number (for readouts that jump per refresh). */
-function useAnimatedNumber(target: number | null): number | null {
-  const [display, setDisplay] = useState<number | null>(target);
-  const fromRef = useRef<number | null>(target);
-  useEffect(() => {
-    if (target == null) {
-      setDisplay(null);
-      fromRef.current = null;
-      return;
-    }
-    const from = fromRef.current ?? target;
-    if (from === target) {
-      setDisplay(target);
-      fromRef.current = target;
-      return;
-    }
-    const start = performance.now();
-    const dur = 700;
-    let raf = 0;
-    const step = (now: number) => {
-      const p = Math.min(1, (now - start) / dur);
-      const eased = 1 - Math.pow(1 - p, 3);
-      const v = from + (target - from) * eased;
-      setDisplay(v);
-      fromRef.current = v;
-      if (p < 1) raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [target]);
-  return display;
-}
-
-/** The blip on the newest beat — radiating SMIL ring, no JS per frame. */
-function PulseDot({ cx, cy }: { cx?: number; cy?: number }) {
-  if (cx == null || cy == null) return <g />;
-  return (
-    <g>
-      <circle cx={cx} cy={cy} r={4} fill="#37C08A" stroke="#07080A" strokeWidth={1.5} />
-      <circle cx={cx} cy={cy} r={4} fill="none" stroke="#37C08A" strokeWidth={1.5}>
-        <animate attributeName="r" from="4" to="17" dur="1.4s" repeatCount="indefinite" />
-        <animate attributeName="opacity" from="0.8" to="0" dur="1.4s" repeatCount="indefinite" />
-      </circle>
-    </g>
-  );
 }
 
 /** Per-minute pace over the trailing window. */
@@ -264,44 +215,14 @@ export function LivePanel({ initial, publicToken }: { initial: LivePayload; publ
 
   const latest = tracker.latest ?? (series.length ? series[series.length - 1] : null);
 
-  // Pulse series — the heartbeat, measured over a SLIDING 90s WINDOW rather
-  // than tick-to-tick deltas. X updates its view counters in batches, so raw
-  // 5s deltas read as a comb (0,0,0,lump); the sliding window shows the true
-  // rate without fake smoothing of real surges.
-  const pulse = useMemo(() => {
-    const W = 90_000;
-    const ts = series.map((p) => new Date(p.t).getTime());
-    const out: { t: string; viewsPerMin: number; engPerMin: number }[] = [];
-    let j = 0;
-    for (let i = 1; i < series.length; i++) {
-      while (j < i - 1 && ts[i] - ts[j + 1] >= W) j++;
-      const dtMin = (ts[i] - ts[j]) / 60_000;
-      if (dtMin <= 0) continue;
-      out.push({
-        t: series[i].t,
-        viewsPerMin: Math.max(0, Math.round((series[i].views - series[j].views) / dtMin)),
-        engPerMin: Math.max(0, Math.round(((series[i].engagements - series[j].engagements) / dtMin) * 10) / 10),
-      });
-    }
-    return out;
-  }, [series]);
-  const lastPulse = pulse.length ? pulse[pulse.length - 1] : null;
-
-  // Timeline range: presets narrow every chart; the brush under the pulse
-  // gives free-form zoom within the visible range.
   const [rangeMin, setRangeMin] = useState<number | null>(null);
   const endTime=series.at(-1)?.t;
   const inRange=useMemo(()=>withinRange(endTime,rangeMin),[endTime,rangeMin]);
   const visSeries = useMemo(() => series.filter((p) => inRange(p.t)), [series, inRange]);
-  const visPulse = useMemo(() => pulse.filter((p) => inRange(p.t)), [pulse, inRange]);
-  const lastVisPulse = visPulse.length ? visPulse[visPulse.length - 1] : null;
-
+  const cumulative=useMemo(()=>cumulativeReadings(visSeries,tracker.intervalSec),[visSeries,tracker.intervalSec]);
   const viewsPace5 = pace(series, "views", 5);
   const viewsPace15 = pace(series, "views", 15);
   const engPace5 = pace(series, "engagements", 5);
-
-  // Smooth the pace readout between real beats — no simulated counting.
-  const animatedPulse = useAnimatedNumber(lastPulse?.viewsPerMin ?? null);
 
   // Honest axes for the cumulative charts (micro-ranges get full numbers).
   const viewsAxisFmt = useMemo(() => axisFormatter(series.map((p) => p.views)), [series]);
@@ -512,121 +433,23 @@ export function LivePanel({ initial, publicToken }: { initial: LivePayload; publ
       </div>
 
       <Card className="p-5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="font-semibold">Quote activity</h2><span className="text-xs text-subtle">{latest?`Last sample ${hhmm(latest.t)}`:'No sample yet'} · {data.truncated?'Latest 2,000 samples':`${series.length} samples`}</span></div>
+        <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="font-semibold">Quote activity</h2><span className="text-xs text-subtle">{latest?`Last sample ${hhmm(latest.t)} UTC`:'No sample yet'} · {data.truncated?'Latest 2,000 samples':`${series.length} samples`}</span></div>
         <p className="mt-2 text-sm">{quoteTotals.count} discovered · {latest?.quotes??'Unknown'} reported by X</p>
         {quoteTotals.totalViews>0&&<><div className="my-3 h-2 overflow-hidden rounded-full bg-surface-3"><div className="h-full bg-money" style={{width:`${100*quoteTotals.rosterViews/quoteTotals.totalViews}%`}}/></div><p className="text-sm">List matches: {formatNumber(quoteTotals.rosterViews)} of {formatNumber(quoteTotals.totalViews)} observed quote views ({Math.round(100*quoteTotals.rosterViews/quoteTotals.totalViews)}%)</p></>}
         <p className="mt-2 text-xs text-subtle">Matches use linked shortlists or the watchlist, not confirmed bookings. Quote views can overlap and do not count toward the main post. Discovery may be incomplete.</p>
         {series.length>1&&viewsPace5==null&&<p className="mt-2 text-xs text-warn">Not enough recent samples for a five-minute pace.</p>}
       </Card>
-      {/* Pulse — the heartbeat monitor (hero) */}
-      <Card className="relative overflow-hidden p-4">
-        <span aria-hidden className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-pos/60 via-pos/20 to-transparent" />
-        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-medium text-subtle">
-            <span className={clsx("h-1.5 w-1.5 rounded-full bg-pos", live && "animate-pulse-soft")} />
-            Pulse — views per minute
-            <span className="text-subtle/70">· trailing sample, target 90s · teal = engagements/min</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="flex overflow-hidden rounded-lg border border-line text-[10.5px]">
-              {[
-                { m: 15, label: "15m" },
-                { m: 60, label: "1h" },
-                { m: 360, label: "6h" },
-                { m: null, label: data.truncated?"Recent":"All" },
-              ].map((o) => (
-                <button
-                  key={o.label}
-                  onClick={() => setRangeMin(o.m)}
-                  className={clsx(
-                    "px-2 py-1 transition-colors",
-                    rangeMin === o.m ? "bg-accent-soft font-semibold text-accent-400" : "bg-surface text-muted hover:text-fg",
-                  )}
-                >
-                  {o.label}
-                </button>
-              ))}
-            </div>
-            {lastPulse && (
-              <div className="font-mono text-lg font-semibold tabular-nums text-pos">
-                {formatNumber(Math.round(animatedPulse ?? lastPulse.viewsPerMin))}
-                <span className="ml-1 text-xs font-normal text-subtle">/min at last sample</span>
-              </div>
-            )}
-          </div>
-        </div>
-        {visPulse.length < 2 ? (
-          <EmptyChart />
-        ) : (
-          <div className="pulse-chart relative overflow-hidden rounded-lg bg-surface-2">
-            <ResponsiveContainer width="100%" height={290}>
-              <ComposedChart data={visPulse}>
-              <defs>
-                <linearGradient id="pulseFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#37C08A" stopOpacity={0.28} />
-                  <stop offset="100%" stopColor="#37C08A" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#dedede" />
-              <XAxis dataKey="t" tickFormatter={hhmm} minTickGap={48} tick={{ fontSize: 11 }} />
-              <YAxis tickFormatter={(v) => formatNumber(v)} width={48} tick={{ fontSize: 11 }} />
-              <Tooltip
-                {...TOOLTIP_STYLE}
-                formatter={(v: number, name: string) => [
-                  formatNumber(v) + "/min",
-                  name === "viewsPerMin" ? "views" : "engagements",
-                ]}
-                labelFormatter={hhmm}
-              />
-              {/* Sharp linear segments — ECG, not a smoothed curve. */}
-              <Area
-                type="linear"
-                dataKey="viewsPerMin"
-                stroke="#37C08A"
-                strokeWidth={2}
-                fill="url(#pulseFill)"
-                isAnimationActive={false}
-                dot={false}
-              />
-              <Line
-                type="linear"
-                dataKey="engPerMin"
-                stroke="#2AC8B5"
-                strokeWidth={1.2}
-                strokeOpacity={0.75}
-                dot={false}
-                isAnimationActive={false}
-              />
-              {lastVisPulse && (
-                <ReferenceDot
-                  x={lastVisPulse.t}
-                  y={lastVisPulse.viewsPerMin}
-                  shape={(p: { cx?: number; cy?: number }) => <PulseDot cx={p.cx} cy={p.cy} />}
-                />
-              )}
-              <Brush
-                dataKey="t"
-                height={22}
-                travellerWidth={8}
-                tickFormatter={hhmm}
-                stroke="#7C6DF7"
-                fill="rgba(15,17,22,0.85)"
-              />
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
-        )}
-      </Card>
+      <LaunchTimeline series={visSeries} quotes={quotes} range={rangeMin} onRange={setRangeMin} limited={quoteTotals.count>quotes.length} interval={tracker.intervalSec} truncated={!!data.truncated}/>
 
       {/* Cumulative charts */}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="p-4">
-          <div className="mb-2 text-xs font-medium text-subtle">Views since tracking started</div>
+          <div className="mb-2 text-xs font-medium text-subtle">Main post views at each reading (UTC)</div>
           {visSeries.length < 2 ? (
             <EmptyChart />
           ) : (
             <ResponsiveContainer width="100%" height={210}>
-              <AreaChart data={visSeries}>
+              <AreaChart data={cumulative}>
                 <defs>
                   <linearGradient id="liveViews" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#7C6DF7" stopOpacity={0.4} />
@@ -634,7 +457,7 @@ export function LivePanel({ initial, publicToken }: { initial: LivePayload; publ
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="#dedede" />
-                <XAxis dataKey="t" tickFormatter={hhmm} minTickGap={40} tick={{ fontSize: 11 }} />
+                <XAxis type="number" domain={["dataMin","dataMax"]} dataKey="time" tickFormatter={hhmm} minTickGap={40} tick={{ fontSize: 11 }} />
                 <YAxis tickFormatter={viewsAxisFmt} width={70} tick={{ fontSize: 11 }} domain={["auto", "auto"]} />
                 <Tooltip {...TOOLTIP_STYLE} formatter={(v: number) => formatFull(v)} labelFormatter={hhmm} />
                 <Area type="linear" dataKey="views" stroke="#7C6DF7" strokeWidth={2} fill="url(#liveViews)" isAnimationActive={false} />
@@ -644,12 +467,12 @@ export function LivePanel({ initial, publicToken }: { initial: LivePayload; publ
         </Card>
 
         <Card className="p-4">
-          <div className="mb-2 text-xs font-medium text-subtle">Engagements since tracking started</div>
+          <div className="mb-2 text-xs font-medium text-subtle">Engagements at each reading (UTC)</div>
           {visSeries.length < 2 ? (
             <EmptyChart />
           ) : (
             <ResponsiveContainer width="100%" height={210}>
-              <AreaChart data={visSeries}>
+              <AreaChart data={cumulative}>
                 <defs>
                   <linearGradient id="liveEng" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#2AC8B5" stopOpacity={0.35} />
@@ -657,7 +480,7 @@ export function LivePanel({ initial, publicToken }: { initial: LivePayload; publ
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="#dedede" />
-                <XAxis dataKey="t" tickFormatter={hhmm} minTickGap={40} tick={{ fontSize: 11 }} />
+                <XAxis type="number" domain={["dataMin","dataMax"]} dataKey="time" tickFormatter={hhmm} minTickGap={40} tick={{ fontSize: 11 }} />
                 <YAxis tickFormatter={engAxisFmt} width={70} tick={{ fontSize: 11 }} domain={["auto", "auto"]} />
                 <Tooltip {...TOOLTIP_STYLE} formatter={(v: number) => formatFull(v)} labelFormatter={hhmm} />
                 <Area type="linear" dataKey="engagements" stroke="#2AC8B5" strokeWidth={2} fill="url(#liveEng)" isAnimationActive={false} />
@@ -675,7 +498,7 @@ export function LivePanel({ initial, publicToken }: { initial: LivePayload; publ
             <span className="font-normal text-subtle">· newest first · list matches highlighted</span>
           </h2>
           <span className="text-xs text-subtle">
-            {data.quoteCheckedAt?`Last check ${hhmm(data.quoteCheckedAt)}`:"Awaiting first check"} · {quoteTotals.count} found
+            {data.quoteCheckedAt?`Last check ${hhmm(data.quoteCheckedAt)} UTC`:"Awaiting first check"} · {quoteTotals.count} found
           </span>
         </div>
         {quotes.length === 0 ? (
