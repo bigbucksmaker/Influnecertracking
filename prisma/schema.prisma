@@ -409,3 +409,28 @@ model AppSettings {
 
   updatedAt DateTime @updatedAt
 }
+
+/// Private, immutable planning snapshots. Never exposed by share routes.
+model StudioPlan {
+  id String @id @default(cuid())
+  author String
+  createdAt DateTime @default(now())
+  snapshot String @db.Text
+  decisions StudioDecision[]
+  @@index([createdAt])
+}
+
+model StudioDecision {
+  id String @id @default(cuid())
+  planId String
+  plan StudioPlan @relation(fields:[planId], references:[id], onDelete:Cascade)
+  reviewer String
+  handle String
+  category String
+  verdict String
+  reason String
+  note String
+  updatedAt DateTime @updatedAt
+  @@unique([planId, reviewer, handle])
+  @@index([updatedAt])
+}

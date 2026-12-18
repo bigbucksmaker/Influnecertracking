@@ -93,6 +93,7 @@ const GROUPS: { label: string; links: NavLink[] }[] = [
       { href: "/", label: "Dashboard", icon: "dashboard" },
       { href: "/leaderboard", label: "Leaderboard", icon: "leaderboard" },
       { href: "/planner", label: "Planner", icon: "planner", money: true },
+      { href: "/studio", label: "Campaign Studio", icon: "campaigns" },
     ],
   },
   {
