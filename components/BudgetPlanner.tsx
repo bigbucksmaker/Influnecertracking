@@ -136,7 +136,7 @@ export function BudgetPlanner({ allTags, campaigns }: { allTags: string[]; campa
     <div className="space-y-5">
       {/* Controls */}
       <Card className="relative overflow-hidden p-5">
-        <span aria-hidden className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-money/60 via-money/20 to-transparent" />
+        <h2 className="mb-5 text-xl font-semibold">Plan by budget</h2>
         <div className="flex flex-wrap items-end gap-3">
           <label className="block">
             <span className="text-xs text-subtle">Budget (USD)</span>

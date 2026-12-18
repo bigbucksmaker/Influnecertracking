@@ -13,6 +13,7 @@ import {
   type Snapshot,
   type Deal,
 } from "@/lib/studio";
+import { Avatar } from "./ui";
 import RosterCompanions from "./RosterCompanions";
 import styles from "./Studio.module.css";
 type Plan = {
@@ -158,14 +159,19 @@ function Review({
   );
 }
 export default function Studio({
+  admin,
   policy,
   creators,
   email,
 }: {
   policy: Policy;
-  creators: Creator[];
+  admin: boolean;
+  creators: (Creator & { picture: string | null; display: string | null })[];
   email: string;
 }) {
+  const [view, setView] = useState("Roster"),
+    [query, setQuery] = useState("");
+  const people = new Map(creators.map((c) => [c.handle, c] as const));
   const [plans, setPlans] = useState<Plan[]>([]),
     [votes, setVotes] = useState<Decision[]>([]),
     [msg, setMsg] = useState(""),
@@ -273,9 +279,14 @@ export default function Studio({
           : undefined,
       );
       const deals = allocate(options, tier, room);
+      setView("Roster");
+      setQuery("");
       setPool(options);
       setDraft({ ...input, tier, category: cat, margin, other, deals });
       setSearch("");
+      requestAnimationFrame(() =>
+        document.getElementById("draft-summary")?.focus(),
+      );
     } catch (e) {
       setMsg(message(e));
     } finally {
@@ -327,17 +338,32 @@ export default function Studio({
         m.handle.includes(search.toLowerCase().replace(/^@/, "")),
       ),
   );
+  const match = query.trim().toLowerCase().replace(/^@/, "");
+  const selected = ds.filter((d) =>
+    d.members.some(
+      (m) =>
+        m.handle.includes(match) ||
+        people.get(m.handle)?.display?.toLowerCase().includes(match),
+    ),
+  );
   return (
-    <main className={styles.root}>
-      <div className={styles.line}>
+    <div className={styles.root}>
+      <header className="intro">
         <h1>Campaign Studio</h1>
-        <button aria-pressed={!review} onClick={() => setReview(false)}>
-          Build
-        </button>
-        <button aria-pressed={review} onClick={() => setReview(true)}>
-          Team review
-        </button>
-      </div>
+        <div className="switcher">
+          <button aria-pressed={!review} onClick={() => setReview(false)}>
+            Build
+          </button>
+          <button aria-pressed={review} onClick={() => setReview(true)}>
+            Team review
+          </button>
+        </div>
+        {admin && (
+          <a className={styles.settings} href="/studio/settings">
+            Campaign settings ↗
+          </a>
+        )}
+      </header>
       {msg && <p role="status">{msg}</p>}
       {review ? (
         <section>
@@ -402,7 +428,7 @@ export default function Studio({
         </section>
       ) : (
         <>
-          <section>
+          <section className={styles.builder}>
             <fieldset
               disabled={busy}
               onChange={() => {
@@ -410,217 +436,282 @@ export default function Studio({
                 setMsg("");
               }}
             >
-              <div className={styles.line}>
-                <label>
-                  Client
-                  <input
-                    value={client}
-                    maxLength={120}
-                    onChange={(e) => setClient(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Website
-                  <input
-                    value={url}
-                    placeholder="example.com"
-                    onChange={(e) => setUrl(e.target.value)}
-                  />
-                </label>
-                <label>
-                  View target
-                  <select
-                    value={tier.name}
-                    onChange={(e) =>
-                      setTier(
-                        policy.tiers.find((t) => t.name === e.target.value)!,
-                      )
-                    }
-                  >
-                    {policy.tiers.map((t) => (
-                      <option key={t.name}>{t.name}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              {history.length > 0 && (
+              <div className={styles.brief}>
+                <h2>Campaign brief</h2>
+                <p>
+                  Reposts cover the view target. Choose creators for their
+                  audience and influence.
+                </p>
                 <div className={styles.line}>
                   <label>
-                    Selection method
+                    Client
+                    <input
+                      placeholder="Company name"
+                      value={client}
+                      maxLength={120}
+                      onChange={(e) => setClient(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Website
+                    <input
+                      value={url}
+                      placeholder="example.com"
+                      onChange={(e) => setUrl(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    View target
                     <select
-                      value={useHistory ? "history" : "fit"}
+                      value={tier.name}
                       onChange={(e) =>
-                        setUseHistory(e.target.value === "history")
+                        setTier(
+                          policy.tiers.find((t) => t.name === e.target.value)!,
+                        )
                       }
                     >
-                      <option value="history">Team history + brief</option>
-                      <option value="fit">Brief + team preferences only</option>
-                    </select>
-                  </label>
-                  {useHistory && (
-                    <label>
-                      Reference campaign
-                      <select
-                        value={reference}
-                        onChange={(e) => setReference(e.target.value)}
-                      >
-                        <option value="">
-                          Automatic · {history.length} lists
-                        </option>
-                        {history.map((r) => (
-                          <option value={r.title} key={r.title}>
-                            {r.title} ({Object.keys(r.members).length})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                </div>
-              )}
-              <h2>{usd(room)} available for creators</h2>
-              <p>
-                {usd(tier.fee)} amplification fee · {usd(tier.repost)} reposts ·{" "}
-                {tier.min} to {tier.max} creators{" "}
-                {tier.high ? `· Confirm fee, up to ${usd(tier.high)}` : ""}
-              </p>
-              <label>
-                Target margin {margin}%
-                <input
-                  type="range"
-                  min={policy.margins.min}
-                  max={policy.margins.max}
-                  value={margin}
-                  onChange={(e) => setMargin(+e.target.value)}
-                />
-              </label>
-              <details>
-                <summary>Adjust terms, audience and bundles</summary>
-                <div className={styles.line}>
-                  <label>
-                    Actual fee ($)
-                    <input
-                      type="number"
-                      value={tier.fee}
-                      onChange={(e) =>
-                        setTier({ ...tier, fee: +e.target.value })
-                      }
-                    />
-                  </label>
-                  <label>
-                    Other direct costs ($)
-                    <input
-                      type="number"
-                      value={other}
-                      onChange={(e) => setOther(+e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    Creators
-                    <input
-                      type="number"
-                      min={tier.min}
-                      max={tier.max}
-                      value={tier.aim}
-                      onChange={(e) =>
-                        setTier({ ...tier, aim: +e.target.value })
-                      }
-                    />
-                  </label>
-                  <label>
-                    Product
-                    <select
-                      value={category}
-                      onChange={(e) => setCategory(e.target.value)}
-                    >
-                      {categories.map((c) => (
-                        <option key={c}>{c}</option>
+                      {policy.tiers.map((t) => (
+                        <option key={t.name}>{t.name}</option>
                       ))}
                     </select>
                   </label>
                 </div>
+                {history.length > 0 && (
+                  <div className={styles.line}>
+                    <label>
+                      Selection method
+                      <select
+                        value={useHistory ? "history" : "fit"}
+                        onChange={(e) =>
+                          setUseHistory(e.target.value === "history")
+                        }
+                      >
+                        <option value="history">Team history + brief</option>
+                        <option value="fit">
+                          Brief + team preferences only
+                        </option>
+                      </select>
+                    </label>
+                    {useHistory && (
+                      <label>
+                        Reference campaign
+                        <select
+                          value={reference}
+                          onChange={(e) => setReference(e.target.value)}
+                        >
+                          <option value="">
+                            Automatic · {history.length} lists
+                          </option>
+                          {history.map((r) => (
+                            <option value={r.title} key={r.title}>
+                              {r.title} ({Object.keys(r.members).length})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                  </div>
+                )}
+                <details>
+                  <summary>Adjust terms, audience and bundles</summary>
+                  <div className={styles.line}>
+                    <label>
+                      Actual fee ($)
+                      <input
+                        type="number"
+                        value={tier.fee}
+                        onChange={(e) =>
+                          setTier({ ...tier, fee: +e.target.value })
+                        }
+                      />
+                    </label>
+                    <label>
+                      Other direct costs ($)
+                      <input
+                        type="number"
+                        value={other}
+                        onChange={(e) => setOther(+e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Creators
+                      <input
+                        type="number"
+                        min={tier.min}
+                        max={tier.max}
+                        value={tier.aim}
+                        onChange={(e) =>
+                          setTier({ ...tier, aim: +e.target.value })
+                        }
+                      />
+                    </label>
+                    <label>
+                      Product
+                      <select
+                        value={category}
+                        onChange={(e) => setCategory(e.target.value)}
+                      >
+                        {categories.map((c) => (
+                          <option key={c}>{c}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <label>
+                    Relevant tags (multi-select)
+                    <select
+                      multiple
+                      value={tags}
+                      onChange={(e) =>
+                        setTags(
+                          Array.from(e.target.selectedOptions, (o) => o.value),
+                        )
+                      }
+                    >
+                      {choices.map((t) => (
+                        <option key={t}>{t}</option>
+                      ))}
+                    </select>
+                  </label>
+                  {policy.agreements?.map((a) => (
+                    <button
+                      type="button"
+                      key={a.handles[0]}
+                      onClick={() => {
+                        setDraft(null);
+                        setContracts((old) =>
+                          [old, `${a.rate} ${a.handles.join(" ")}`]
+                            .filter(Boolean)
+                            .join("\n"),
+                        );
+                      }}
+                    >
+                      Add {a.vendor} · {a.handles.length} accounts ·{" "}
+                      {usd(a.rate)}
+                    </button>
+                  ))}
+                  <label>
+                    One agreement per line: total USD followed by all handles
+                    <textarea
+                      placeholder="1200 @first @second"
+                      value={contracts}
+                      onChange={(e) => setContracts(e.target.value)}
+                    />
+                  </label>
+                </details>
+                <p className={styles.disclosure}>
+                  AI receives the client name, domain and available tags, not
+                  rates. Disclose paid work.
+                </p>
+              </div>
+              <aside className={styles.estimate}>
+                <small>Available for creators</small>
+                <strong>{usd(room)}</strong>
+                <dl>
+                  <div>
+                    <dt>Amplification fee</dt>
+                    <dd>{usd(tier.fee)}</dd>
+                  </div>
+                  <div>
+                    <dt>Reposts</dt>
+                    <dd>{usd(tier.repost)}</dd>
+                  </div>
+                  {other > 0 && (
+                    <div>
+                      <dt>Other costs</dt>
+                      <dd>{usd(other)}</dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt>Roster size</dt>
+                    <dd>
+                      {tier.min} to {tier.max}
+                    </dd>
+                  </div>
+                </dl>
+                {tier.high && <p>Confirm fee, up to {usd(tier.high)}</p>}
                 <label>
-                  Relevant tags (multi-select)
-                  <select
-                    multiple
-                    value={tags}
-                    onChange={(e) =>
-                      setTags(
-                        Array.from(e.target.selectedOptions, (o) => o.value),
-                      )
-                    }
-                  >
-                    {choices.map((t) => (
-                      <option key={t}>{t}</option>
-                    ))}
-                  </select>
-                </label>
-                {policy.agreements?.map((a) => (
-                  <button
-                    type="button"
-                    key={a.handles[0]}
-                    onClick={() => {
-                      setDraft(null);
-                      setContracts((old) =>
-                        [old, `${a.rate} ${a.handles.join(" ")}`]
-                          .filter(Boolean)
-                          .join("\n"),
-                      );
-                    }}
-                  >
-                    Add {a.vendor} · {a.handles.length} accounts · {usd(a.rate)}
-                  </button>
-                ))}
-                <label>
-                  One agreement per line: total USD followed by all handles
-                  <textarea
-                    placeholder="1200 @first @second"
-                    value={contracts}
-                    onChange={(e) => setContracts(e.target.value)}
+                  Target margin {margin}%
+                  <input
+                    type="range"
+                    min={policy.margins.min}
+                    max={policy.margins.max}
+                    value={margin}
+                    onChange={(e) => setMargin(+e.target.value)}
                   />
                 </label>
-              </details>
-              <div className={styles.line}>
-                <button onClick={() => generate(true)}>
-                  Suggest fit and build
+                <button className={styles.build} onClick={() => generate(true)}>
+                  {busy ? "Working…" : "Build roster →"}
                 </button>
                 <button onClick={() => generate(false)}>
-                  Build with my settings
+                  Use manual settings
                 </button>
-              </div>
+              </aside>
             </fieldset>
-            <p>
-              AI receives the client name, domain and tag vocabulary, not rates.
-              Reposts cover the view target. All paid work needs appropriate
-              disclosure.
-            </p>
           </section>
           {draft && (
-            <section>
-              <h2>
-                {draft.client} · {draft.category}
+            <section className={styles.output}>
+              <h2 id="draft-summary" tabIndex={-1}>
+                {draft.client} <small> / {draft.category}</small>
               </h2>
+              <p>{tags.join(" · ") || "No matching tags selected"}</p>
+              <div className={styles.totals}>
+                {[
+                  ["Creators", n],
+                  ["Creator spend", usd(cost)],
+                  ["Remaining", usd(room - cost)],
+                  ["Gross profit", usd(tier.fee - tier.repost - other - cost)],
+                  [
+                    "Margin",
+                    (
+                      ((tier.fee - tier.repost - other - cost) * 100) /
+                      tier.fee
+                    ).toFixed(1) + "%",
+                  ],
+                ].map(([label, v]) => (
+                  <div key={label}>
+                    <small>{label}</small>
+                    <strong>{v}</strong>
+                  </div>
+                ))}
+              </div>
+              <div className={styles.split} aria-hidden>
+                {[
+                  cost,
+                  tier.repost,
+                  other,
+                  tier.fee - tier.repost - other - cost,
+                ].map((v, i) => (
+                  <span key={i} style={{ width: `${(100 * v) / tier.fee}%` }} />
+                ))}
+              </div>
               <p>
-                {tags.join(" · ") || "No matching tags selected"} · {n} creators
-                · {usd(cost)} spent · {usd(room - cost)} left ·{" "}
-                {(
-                  ((tier.fee - tier.repost - other - cost) * 100) /
-                  tier.fee
-                ).toFixed(1)}
-                % projected margin
+                Creators {usd(cost)} · Reposts {usd(tier.repost)} · Other costs{" "}
+                {usd(other)} · Gross profit{" "}
+                {usd(tier.fee - tier.repost - other - cost)}
               </p>
-              {[
-                [`Reposts`, tier.repost],
-                [`Creators`, cost],
-                [`Other costs`, other],
-                [`Gross profit`, tier.fee - tier.repost - other - cost],
-              ].map(([label, value]) => (
-                <div className={styles.bar} key={label}>
-                  <span>{label}</span>
-                  <meter min={0} max={tier.fee} value={Number(value)} />
-                  <span>{usd(Number(value))}</span>
-                </div>
-              ))}
-              {model && (
+              <div className={styles.line}>
+                <button disabled={busy || !n} onClick={save}>
+                  Save for review
+                </button>
+                <button onClick={download}>Download JSON</button>
+              </div>
+              <nav aria-label="Draft views" className={styles.tabs}>
+                {[
+                  "Roster",
+                  "Add creators",
+                  ...(model ? ["History", "Pairings"] : []),
+                ].map((tab) => (
+                  <button
+                    key={tab}
+                    aria-pressed={view === tab}
+                    onClick={() => setView(tab)}
+                  >
+                    {tab}
+                  </button>
+                ))}
+              </nav>
+              {view === "History" && model && (
                 <div className={styles.context}>
                   <h3>Where this roster comes from</h3>
                   <div className={styles.line}>
@@ -682,20 +773,22 @@ export default function Studio({
                 </div>
               )}
               {model && (
-                <RosterCompanions
-                  history={history}
-                  chosen={ds}
-                  pool={pool}
-                  room={room}
-                  limit={tier.max}
-                  fee={tier.fee}
-                  fixed={tier.repost + other}
-                  busy={busy}
-                  onChange={(next) => {
-                    setDraft({ ...draft, deals: next });
-                    setMsg("Draft changed. Save a new snapshot to keep it.");
-                  }}
-                />
+                <div hidden={view !== "Pairings"}>
+                  <RosterCompanions
+                    history={history}
+                    chosen={ds}
+                    pool={pool}
+                    room={room}
+                    limit={tier.max}
+                    fee={tier.fee}
+                    fixed={tier.repost + other}
+                    busy={busy}
+                    onChange={(next) => {
+                      setDraft({ ...draft, deals: next });
+                      setMsg("Draft changed. Save a new snapshot to keep it.");
+                    }}
+                  />
+                </div>
               )}
               {n < tier.min && (
                 <p role="alert">
@@ -708,61 +801,102 @@ export default function Studio({
                 bundle-only accounts are held out until grouped. No creator
                 views credited.
               </p>
-              <div className={styles.line}>
-                <button disabled={busy || !n} onClick={save}>
-                  Save for optional review
-                </button>
-                <button onClick={download}>Download JSON</button>
-              </div>
-              {ds.map((d) => (
-                <div className={styles.row} key={d.members[0].handle}>
-                  <div>
-                    {d.members.map((m) => (
-                      <p key={m.handle}>
-                        <strong>@{m.handle}</strong> {m.reason}
-                      </p>
-                    ))}
-                  </div>
-                  <span>
-                    {usd(d.rate)}
-                    {d.shared ? " total" : ""}
-                  </span>
-                  <button
-                    disabled={busy}
-                    onClick={() =>
-                      setDraft({ ...draft, deals: ds.filter((x) => x !== d) })
-                    }
-                  >
-                    Remove
-                  </button>
-                </div>
-              ))}
-              <h3>Other priced options</h3>
-              <input
-                placeholder="Search handles"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              {available.slice(0, 12).map((d) => (
-                <div className={styles.row} key={d.members[0].handle}>
-                  <span>{d.members.map((m) => "@" + m.handle).join(", ")}</span>
-                  <span>{usd(d.rate)}</span>
-                  <button
-                    disabled={
-                      busy ||
-                      cost + d.rate > room ||
-                      n + d.members.length > tier.max
-                    }
-                    onClick={() => setDraft({ ...draft, deals: [...ds, d] })}
-                  >
-                    Add
-                  </button>
-                </div>
-              ))}
+              {view === "Roster" && (
+                <>
+                  <input
+                    placeholder="Find a selected creator"
+                    aria-label="Filter selected creators"
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                  {!selected.length && <p>No matching creators.</p>}
+                  {selected.map((d) => (
+                    <div className={styles.row} key={d.members[0].handle}>
+                      <div>
+                        {d.members.map((m) => {
+                          const person = people.get(m.handle);
+                          return (
+                            <div className={styles.creator} key={m.handle}>
+                              <Avatar
+                                src={person?.picture ?? null}
+                                alt={m.handle}
+                                size={38}
+                              />
+                              <div>
+                                <a
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  href={`/influencer/${encodeURIComponent(m.handle)}`}
+                                >
+                                  <strong>
+                                    {person?.display || "@" + m.handle}
+                                  </strong>{" "}
+                                  {person?.display && "@" + m.handle} ↗
+                                </a>
+                                <details>
+                                  <summary>Why selected</summary>
+                                  <p>{m.reason}</p>
+                                </details>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <span>
+                        {usd(d.rate)}
+                        {d.shared ? " total" : ""}
+                      </span>
+                      <button
+                        disabled={busy}
+                        onClick={() =>
+                          setDraft({
+                            ...draft,
+                            deals: ds.filter((x) => x !== d),
+                          })
+                        }
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </>
+              )}
+              {view === "Add creators" && (
+                <>
+                  <h3>Other priced options</h3>
+                  {!available.length && <p>No matching options.</p>}
+                  <input
+                    placeholder="Search handles"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                  {available.slice(0, 12).map((d) => (
+                    <div className={styles.row} key={d.members[0].handle}>
+                      <span>
+                        {d.members.map((m) => "@" + m.handle).join(", ")}
+                      </span>
+                      <span>{usd(d.rate)}</span>
+                      <button
+                        disabled={
+                          busy ||
+                          cost + d.rate > room ||
+                          n + d.members.length > tier.max
+                        }
+                        onClick={() =>
+                          setDraft({ ...draft, deals: [...ds, d] })
+                        }
+                      >
+                        Add
+                      </button>
+                    </div>
+                  ))}
+                </>
+              )}
             </section>
           )}
         </>
       )}
-    </main>
+    </div>
   );
 }

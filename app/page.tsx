@@ -52,8 +52,8 @@ export default async function DashboardPage() {
   return (
     <>
       <PageHeader
-        title="Dashboard"
-        description="Shared workspace — vet, price, and monitor your X roster."
+        title="Creator overview"
+        description="Compare creator rates and reach, then check which campaigns need attention."
         actions={<RunPollButton />}
       />
 
@@ -65,9 +65,9 @@ export default async function DashboardPage() {
         lastPoll={lastPollTs ? relativeTime(lastPollTs) : "never"}
       />
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="overviewGrid">
         {/* 1. Best value — performance per dollar (the booking shortlist) */}
-        <Panel title="Best value" href="/leaderboard?preset=value" cta="Full ranking →">
+        <Panel title="Best value per dollar" href="/leaderboard?preset=value" cta="Full ranking →">
           {bestValue.length === 0 ? (
             <div className="py-6 text-center text-sm text-subtle">
               No priced creators with solid data yet. Set rates from the{" "}
@@ -130,7 +130,7 @@ export default async function DashboardPage() {
         </Panel>
 
         {/* 3. Movers — risers AND decliners with sparklines */}
-        <Panel title="Movers" href="/leaderboard?direction=rising" cta="All movers →">
+        <Panel title="Weekly changes" href="/leaderboard?direction=rising" cta="All movers →">
           <div className="space-y-3">
             <MoverGroup label="Rising" rows={risers} tone="up" empty="No risers this week." />
             <MoverGroup label="Falling" rows={decliners} tone="down" empty="No decliners this week." />
@@ -241,11 +241,11 @@ function StatStrip({
     { lab: "Last poll", val: lastPoll },
   ];
   return (
-    <Card className="flex items-stretch overflow-x-auto p-0">
-      {cells.map((c, i) => (
+    <Card className="statLine">
+      {cells.map((c) => (
         <div
           key={c.lab}
-          className={`flex flex-1 flex-col gap-0.5 px-5 py-3 ${i > 0 ? "border-l border-line-soft" : ""}`}
+          className="statCell"
         >
           <span className="text-[10.5px] font-medium uppercase tracking-[0.08em] text-subtle">{c.lab}</span>
           <span className={`font-mono text-lg font-medium tabular-nums ${c.money ? "text-money-400" : "text-fg"}`}>
@@ -269,7 +269,7 @@ function Panel({
   children: React.ReactNode;
 }) {
   return (
-    <Card className="p-5">
+    <Card className="boardPanel">
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-sm font-semibold text-fg">{title}</h2>
         <Link href={href} className="text-xs text-accent-400 hover:underline">

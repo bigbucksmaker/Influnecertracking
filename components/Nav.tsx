@@ -1,23 +1,23 @@
 "use client";
-
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-
+import { useEffect, useRef } from "react";
 import { doSignOut } from "@/app/actions/auth";
-
-const links = [
-  ["/", "Overview"],
-  ["/studio", "Campaign Studio"],
-  ["/campaigns", "Campaigns"],
-  ["/live", "Live posts"],
-  ["/leaderboard", "Leaderboard"],
-  ["/shortlists", "Shortlists"],
-  ["/accounts", "Watchlist"],
-  ["/planner", "Planner"],
-  ["/niches", "Niches"],
-  ["/cost", "Cost"],
-  ["/settings", "Settings"],
-];
+const groups = [
+  [
+    "Creators",
+    ["/leaderboard", "Creator directory"],
+    ["/accounts", "Watchlist"],
+    ["/shortlists", "Shortlists"],
+    ["/niches", "Niches"],
+  ],
+  [
+    "Campaigns",
+    ["/campaigns", "All campaigns"],
+    ["/live", "Live posts"],
+    ["/planner", "Budget planner"],
+  ],
+] as const;
 export function Nav({
   email,
   search,
@@ -25,44 +25,91 @@ export function Nav({
   email: string;
   search?: React.ReactNode;
 }) {
-  const path = usePathname();
+  const path = usePathname(),
+    ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    function close(e?: Event) {
+      ref.current?.querySelectorAll("details[open]").forEach((d) => {
+        if (e?.target instanceof Node && d.contains(e.target)) return;
+        d.removeAttribute("open");
+      });
+    }
+    function key(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        const summary = ref.current?.querySelector<HTMLElement>(
+          "details[open] summary",
+        );
+        close();
+        summary?.focus();
+      }
+    }
+    close();
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("focusin", close);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("focusin", close);
+      document.removeEventListener("keydown", key);
+    };
+  }, [path]);
+  const active = (url: string) => path === url || path.startsWith(url + "/");
   return (
-    <header className="border-b border-line-soft bg-white">
-      <div className="mx-auto max-w-[1440px] px-4 md:px-8">
-        <div className="flex flex-wrap items-center gap-4 py-4">
-          <Link href="/" className="mr-auto text-lg font-bold tracking-tight">
-            virality.studio{" "}
-            <span className="hidden text-xs font-normal text-muted sm:inline">
-              by Atomik Growth
-            </span>
-          </Link>
-          <div className="w-52 max-w-full hidden sm:block">{search}</div>
-          <span className="hidden text-xs text-muted lg:block">{email}</span>
+    <header ref={ref} className="mast">
+      <Link className="wordmark" href="/">
+        virality.studio<small>by Atomik Growth</small>
+      </Link>
+      <nav aria-label="Workspace">
+        <Link aria-current={path === "/" ? "page" : undefined} href="/">
+          Overview
+        </Link>
+        {groups.map(([label, ...items]) => (
+          <details key={label}>
+            <summary
+              data-active={
+                items.some(([url]) => active(url)) ||
+                (label === "Creators" && path.startsWith("/influencer/"))
+              }
+            >
+              {label}
+            </summary>
+            <div>
+              {items.map(([url, title]) => (
+                <Link
+                  aria-current={active(url) ? "page" : undefined}
+                  key={url}
+                  href={url}
+                >
+                  {title}
+                </Link>
+              ))}
+            </div>
+          </details>
+        ))}
+        <Link
+          aria-current={active("/studio") ? "page" : undefined}
+          href="/studio"
+        >
+          Studio
+        </Link>
+      </nav>
+      <div className="quick">{search}</div>
+      <details className="identity">
+        <summary aria-label="Workspace settings and sign out">
+          {email.slice(0, 1).toUpperCase() || "A"}
+        </summary>
+        <div>
+          <small>{email}</small>
+          <Link href="/settings">Settings</Link>
+          <Link href="/cost">Cost tracking</Link>
           <form action={doSignOut}>
-            <button className="rounded-md border border-line px-3 py-2 text-xs hover:bg-surface-2">
-              Sign out
-            </button>
+            <button>Sign out</button>
           </form>
         </div>
-        <nav
-          aria-label="Workspace"
-          className="site-nav scroll-thin flex gap-6 overflow-x-auto whitespace-nowrap"
-        >
-          {links.map(([href, label]) => {
-            const active = path === href || path.startsWith(href + "/");
-            return (
-              <Link
-                key={href}
-                href={href}
-                aria-current={active ? "page" : undefined}
-                className="border-b-2 border-transparent py-3 text-[13px] font-medium text-muted hover:text-fg"
-              >
-                {label}
-              </Link>
-            );
-          })}
-        </nav>
-      </div>
+      </details>
+      <Link href="/studio" className="action">
+        Campaign Studio <span aria-hidden>↗</span>
+      </Link>
     </header>
   );
 }

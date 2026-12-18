@@ -68,9 +68,7 @@ export function LiveTrackersManager({
   return (
     <div className="space-y-5">
       {/* Start form */}
-      <Card className="relative overflow-hidden p-5">
-        <span aria-hidden className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-neg/50 via-neg/15 to-transparent" />
-        <h2 className="text-sm font-semibold text-fg">Track a launch post</h2>
+      <details className="createPanel" open={trackers.length===0}><summary>Track a launch post</summary>
         <p className="mt-1 text-xs text-subtle">
           Paste the post the moment it goes live. Minute-by-minute snapshots, pace, and the
           quote-tweet amplification feed — auto-stops after the window below so credits stay capped.
@@ -117,7 +115,7 @@ export function LiveTrackersManager({
           </button>
         </div>
         {err && <p className="mt-2 text-sm text-neg">{err}</p>}
-      </Card>
+      </details>
 
       {/* Live now */}
       {liveOnes.length > 0 && (

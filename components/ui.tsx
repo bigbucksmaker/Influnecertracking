@@ -15,7 +15,8 @@ export function Card({
     <div
       className={clsx(
         "glass rounded-xl border border-line shadow-panel",
-        interactive && "transition-all duration-200 hover:-translate-y-px hover:border-line hover:shadow-panel-hover",
+        interactive &&
+          "transition-all duration-200 hover:-translate-y-px hover:border-line hover:shadow-panel-hover",
         className,
       )}
     >
@@ -54,11 +55,23 @@ export function StatCard({
       {hairline && (
         <span
           aria-hidden
-          className={clsx("absolute inset-x-0 top-0 h-px bg-gradient-to-r to-transparent", hairline)}
+          className={clsx(
+            "absolute inset-x-0 top-0 h-px bg-gradient-to-r to-transparent",
+            hairline,
+          )}
         />
       )}
-      <div className="text-[10.5px] font-medium uppercase tracking-[0.08em] text-subtle">{label}</div>
-      <div className={clsx("mt-1 font-mono text-2xl font-medium tabular-nums tracking-tight", toneCls)}>{value}</div>
+      <div className="text-[10.5px] font-medium uppercase tracking-[0.08em] text-subtle">
+        {label}
+      </div>
+      <div
+        className={clsx(
+          "mt-1 font-mono text-2xl font-medium tabular-nums tracking-tight",
+          toneCls,
+        )}
+      >
+        {value}
+      </div>
       {sub != null && <div className="mt-1 text-xs text-subtle">{sub}</div>}
     </Card>
   );
@@ -81,7 +94,12 @@ export function Badge({
     teal: "bg-money-soft text-money-400",
   }[color];
   return (
-    <span className={clsx("inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium", map)}>
+    <span
+      className={clsx(
+        "inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium",
+        map,
+      )}
+    >
       {children}
     </span>
   );
@@ -107,7 +125,10 @@ export function ProgressBar({
   return (
     <div className="h-2 w-full overflow-hidden rounded-full bg-surface-2">
       <div
-        className={clsx("h-full rounded-full bg-gradient-to-r transition-[width] duration-500", bar)}
+        className={clsx(
+          "h-full rounded-full bg-gradient-to-r transition-[width] duration-500",
+          bar,
+        )}
         style={{ width: `${pct}%` }}
       />
     </div>
@@ -159,7 +180,9 @@ export function Sparkline({
   height?: number;
   className?: string;
 }) {
-  const pts = (Array.isArray(values) ? values : []).filter((v) => Number.isFinite(v));
+  const pts = (Array.isArray(values) ? values : []).filter((v) =>
+    Number.isFinite(v),
+  );
   const nonZero = pts.some((v) => v > 0);
   if (pts.length < 2 || !nonZero) {
     return <span className="text-xs text-subtle">—</span>;
@@ -175,14 +198,29 @@ export function Sparkline({
     const y = pad + h - ((v - min) / span) * h;
     return [x, y] as const;
   });
-  const d = coords.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  const d = coords
+    .map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`)
+    .join(" ");
   const first = pts[0];
   const last = pts[pts.length - 1];
-  const stroke = last > first ? "#37C08A" : last < first ? "#F0616D" : "#616772";
+  const stroke =
+    last > first ? "#37C08A" : last < first ? "#F0616D" : "#616772";
   const [lx, ly] = coords[coords.length - 1];
   return (
-    <svg width={width} height={height} className={clsx("inline-block align-middle", className)} aria-hidden>
-      <path d={d} fill="none" stroke={stroke} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
+    <svg
+      width={width}
+      height={height}
+      className={clsx("inline-block align-middle", className)}
+      aria-hidden
+    >
+      <path
+        d={d}
+        fill="none"
+        stroke={stroke}
+        strokeWidth={1.5}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
       <circle cx={lx} cy={ly} r={1.8} fill={stroke} />
     </svg>
   );
@@ -214,12 +252,22 @@ export function ScoreRing({
   const filled = (Math.max(0, Math.min(100, score)) / 100) * c;
   return (
     <span
-      className={clsx("relative inline-flex items-center justify-center align-middle", dim && "opacity-55")}
+      className={clsx(
+        "relative inline-flex items-center justify-center align-middle",
+        dim && "opacity-55",
+      )}
       style={{ width: size, height: size }}
       title={title}
     >
       <svg width={size} height={size} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,0.07)" strokeWidth={2.5} />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke="rgba(255,255,255,0.07)"
+          strokeWidth={2.5}
+        />
         <circle
           cx={size / 2}
           cy={size / 2}
@@ -239,19 +287,31 @@ export function ScoreRing({
 }
 
 /** Compact signed-change chip, e.g. ▲ +32% / ▼ −18%. */
-export function DeltaChip({ pct, className }: { pct: number | null; className?: string }) {
-  if (pct == null || !Number.isFinite(pct)) return <span className="text-xs text-subtle">—</span>;
+export function DeltaChip({
+  pct,
+  className,
+}: {
+  pct: number | null;
+  className?: string;
+}) {
+  if (pct == null || !Number.isFinite(pct))
+    return <span className="text-xs text-subtle">—</span>;
   const up = pct > 0;
   const flat = pct === 0;
   return (
     <span
       className={clsx(
         "inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums",
-        flat ? "bg-surface-2 text-subtle" : up ? "bg-pos-soft text-pos" : "bg-neg-soft text-neg",
+        flat
+          ? "bg-surface-2 text-subtle"
+          : up
+            ? "bg-pos-soft text-pos"
+            : "bg-neg-soft text-neg",
         className,
       )}
     >
-      {flat ? "•" : up ? "▲" : "▼"} {(pct > 0 ? "+" : "") + (pct * 100).toFixed(0)}%
+      {flat ? "•" : up ? "▲" : "▼"}{" "}
+      {(pct > 0 ? "+" : "") + (pct * 100).toFixed(0)}%
     </span>
   );
 }
@@ -268,16 +328,14 @@ export function PageHeader({
   eyebrow?: string;
 }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-3 animate-fade-up">
+    <header className="intro">
       <div>
-        {eyebrow && (
-          <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-subtle">{eyebrow}</div>
-        )}
-        <h1 className="text-2xl font-semibold tracking-[-0.02em] text-fg">{title}</h1>
-        {description && <p className="mt-1 text-sm text-subtle">{description}</p>}
+        {eyebrow && <small>{eyebrow}</small>}
+        <h1>{title}</h1>
       </div>
-      {actions}
-    </div>
+      {description && <p>{description}</p>}
+      {actions && <div className="tools">{actions}</div>}
+    </header>
   );
 }
 
@@ -295,7 +353,11 @@ export function EmptyState({
   return (
     <Card className="p-10 text-center">
       <div className="text-lg font-medium text-fg">{title}</div>
-      {children && <div className="mx-auto mt-2 max-w-md text-sm text-subtle">{children}</div>}
+      {children && (
+        <div className="mx-auto mt-2 max-w-md text-sm text-subtle">
+          {children}
+        </div>
+      )}
       {href && cta && (
         <Link
           href={href}

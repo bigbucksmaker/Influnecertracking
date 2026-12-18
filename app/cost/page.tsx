@@ -23,8 +23,7 @@ export default async function CostPage() {
   return (
     <>
       <PageHeader
-        title="Cost tracking"
-        description="Every provider call is logged. Credits shown at 100,000 credits = $1."
+        title="Cost tracking" description="Review provider usage and daily spend. Every 100,000 credits costs $1."
         actions={
           <Link href="/settings" className="text-sm text-accent-400 hover:underline">
             Adjust cap & cadence →

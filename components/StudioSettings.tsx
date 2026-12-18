@@ -101,13 +101,22 @@ export default function StudioSettings({
   return (
     <div className={css.root}>
       <a href="/studio">Back to Campaign Studio</a>
-      <h1>Campaign settings</h1>
-      <p>
-        Workspace defaults · Revision {rev}. Only admins can edit. Team members
-        can see these settings in the planner.
-      </p>
+      <header className="intro">
+        <h1>Campaign settings</h1>
+        <p>
+          Workspace defaults · Revision {rev}. Only admins can edit. Team
+          members can see these settings in the planner.
+        </p>
+      </header>
+      <nav className={css.jump}>
+        {["History", "Packages", "Agreements", "Preferences"].map((t) => (
+          <a key={t} href={"#" + t}>
+            {t}
+          </a>
+        ))}
+      </nav>
       <fieldset disabled={busy} onChange={() => say("Unsaved changes")}>
-        <section>
+        <section id="History">
           <h2>Campaign history</h2>
           <p>
             {p.history?.length ?? 0} lists ·{" "}
@@ -238,7 +247,7 @@ export default function StudioSettings({
             />
           </section>
         )}
-        <section>
+        <section id="Packages">
           <h2>Amplification margin</h2>
           <div className={css.line}>
             {(["min", "initial", "max"] as const).map((k) => (
@@ -339,7 +348,7 @@ export default function StudioSettings({
             Add package
           </button>
         </section>
-        <section>
+        <section id="Agreements">
           <h2>Bundle agreements</h2>
           <p>
             One fee for all handles. These accounts are held out of individual
@@ -407,7 +416,7 @@ export default function StudioSettings({
             Add agreement
           </button>
         </section>
-        <section>
+        <section id="Preferences">
           <h2>Creator preferences</h2>
           <label>
             Selection signals, one handle: reason per line

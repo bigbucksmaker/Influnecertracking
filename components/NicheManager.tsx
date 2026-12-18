@@ -95,7 +95,7 @@ export function NicheManager({ hasKey }: { hasKey: boolean }) {
       <Card className="p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-fg">1 · Generate niche suggestions</h2>
+            <h2 className="text-sm font-semibold text-fg">Suggest niches</h2>
             <p className="mt-0.5 text-xs text-subtle">
               Analyzes stored post text with Claude Sonnet. No twitterapi.io credits. ~5–10s.
             </p>
@@ -112,7 +112,7 @@ export function NicheManager({ hasKey }: { hasKey: boolean }) {
 
       {niches.length > 0 && (
         <Card className="p-5">
-          <h2 className="text-sm font-semibold text-fg">2 · Review &amp; edit</h2>
+          <h2 className="text-sm font-semibold text-fg">Review suggestions</h2>
           <p className="mt-0.5 text-xs text-subtle">
             Rename, remove, or add categories before applying. Only these exact names get assigned.
           </p>
