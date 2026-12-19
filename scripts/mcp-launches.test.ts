@@ -178,8 +178,10 @@ test("client report is an explicit allowlist and refuses a restarted live launch
 test("reject an oversized series rather than returning partial counters", async () => {
   const { launchRead } = await reader;
   const n = readings.length;
-  readings.push(...Array(20001).fill(readings[0]));
+  readings.push(...Array(10000 - n).fill(readings[0]));
   try {
+    await assert.doesNotReject(launchRead("get_launch_performance", { tracker: "first" }));
+    readings.push(readings[0]);
     await assert.rejects(
       launchRead("get_launch_performance", { tracker: "first" }),
       /limit/,

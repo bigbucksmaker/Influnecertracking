@@ -21,7 +21,7 @@ Grants are workspace-wide within each scope. Do not issue to customers or third 
 
 - `creators:read`: directory handle and follower snapshots; search by name, handle or tag. Aggregate performance sample, not a ranking. No rate fields.
 - `campaigns:read`: internal names (may identify customers), dates, IDs and execution delivery flags by handle. Simulation hints are not definitive. Missing proof is not failed delivery.
-- `launches:read`: grouped tracker references, main-post counters, timeline and comparison. UTC epoch milliseconds. Limits: 5,000 trackers in listing, 100 sessions and 20,000 readings per post; oversized reads fail. No quote attribution or provider fetches.
+- `launches:read`: grouped tracker references, main-post counters, timeline and comparison. UTC epoch milliseconds. Limits: 5,000 trackers in listing, 100 sessions and 10,000 readings per post; oversized reads fail. No quote attribution or provider fetches.
 - `reports:client`: internal tool producing a restricted stopped-post numeric summary by known tracker ID, not a per-client access control or HTML export. Review before sharing. No roster or financial details.
 - `finance:read`: campaign-wide USD projection, current closeout status and balances. No individual rates, transfer or sign-off. Prefer withholding this permission.
 
