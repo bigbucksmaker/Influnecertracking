@@ -469,3 +469,23 @@ model ExecutionEvent {
   at DateTime @default(now())
   @@id([campaignId,revision])
 }
+
+/// Per-user integration state only. No bearer credentials, tool input or responses.
+model McpConnection {
+  id String @id
+  owner String
+  revokedAt DateTime?
+  minute Int @default(0)
+  used Int @default(0)
+  events McpActivity[]
+  @@index([owner])
+}
+model McpActivity {
+  id String @id @default(cuid())
+  connectionId String
+  connection McpConnection @relation(fields:[connectionId], references:[id],onDelete:Cascade)
+  operation String
+  result String
+  at DateTime @default(now())
+  @@index([connectionId,at])
+}

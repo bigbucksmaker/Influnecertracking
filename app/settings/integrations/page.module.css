@@ -1,0 +1,90 @@
+.root {
+  max-width: 900px;
+  margin: auto;
+  color: #152921;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.root a,
+.root summary {
+  color: #10634b;
+  cursor: pointer;
+  font-weight: 600;
+}
+.root h1 {
+  font-size: clamp(32px, 5vw, 46px);
+  line-height: 1.2;
+  letter-spacing: -0.045em;
+  margin-top: 20px;
+  font-weight: 600;
+}
+.root h2 {
+  font-size: 21px;
+  letter-spacing: -0.025em;
+  font-weight: 600;
+}
+.root p {
+  color: #53665d;
+  margin: 6px 0 16px;
+}
+.root section {
+  padding: clamp(16px, 3vw, 28px);
+  border: 1px solid #dce4df;
+  border-radius: 18px;
+  margin: 18px 0;
+  background: white;
+}
+.root .hero {
+  background: linear-gradient(120deg, #e5f7ee, #fafdfb);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px;
+  align-items: center;
+}
+.hero p,
+.hero span {
+  grid-column: 1/-1;
+}
+.hero b {
+  background: white;
+  border: 1px solid #cadfd5;
+  border-radius: 30px;
+  padding: 4px 14px;
+  font-size: 12px;
+}
+.hero span {
+  font-size: 12px;
+  color: #476458;
+}
+.hero small {
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: #17664b;
+}
+.root details,
+.root article {
+  padding: 12px 0;
+  border-top: 1px solid #e5ece8;
+}
+.root article p {
+  margin-bottom: 0;
+}
+.root details article {
+  border: 0;
+  padding-left: 16px;
+}
+.root form {
+  margin-top: 15px;
+}
+.root button {
+  display: block;
+  background: #8c3428;
+  color: white;
+  padding: 8px 15px;
+  border-radius: 10px;
+  margin-top: 10px;
+}
+.root code {
+  font-size: 13px;
+}

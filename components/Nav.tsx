@@ -101,6 +101,7 @@ export function Nav({
         <div>
           <small>{email}</small>
           <Link href="/settings">Settings</Link>
+          <Link href="/settings/integrations">Integrations</Link>
           <Link href="/cost">Cost tracking</Link>
           <form action={doSignOut}>
             <button>Sign out</button>
