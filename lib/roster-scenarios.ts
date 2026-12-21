@@ -5,7 +5,10 @@ export interface Revision extends Snapshot {
   method?: Method;
   tags?: string[];
   locked?: string[];
-  reference?: string;
+  objectives?: string[];
+  description?: string;
+  creatorBudget?: number;
+  overrideApproved?: boolean;
   historyOn?: boolean;
   parentId?: string;
 }

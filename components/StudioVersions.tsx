@@ -31,7 +31,7 @@ function sameTerms(left: Deal, right: Deal) {
 }
 function finances(v: Revision) {
   const spend = total(v.deals);
-  const room = budget(v.tier, v.margin, v.other);
+  const room = v.creatorBudget ?? budget(v.tier, v.margin, v.other);
   const profit = v.tier.fee - v.tier.repost - v.other - spend;
   const margin = v.tier.fee > 0 ? profit * 100 / v.tier.fee : null;
   return { spend, room, remaining: room - spend, profit, margin };
@@ -40,7 +40,7 @@ function Overview({ v, saved }: { v: Revision; saved?: Version }) {
   const { spend, room, remaining, profit, margin } = finances(v);
   return (
     <div className={styles.card}>
-      <b>{label(v)}</b>
+      <b>{label(v)}</b>{v.objectives?.length?<p>{v.objectives.join(" · ")}</p>:null}{v.overrideApproved&&<p>Above-standard budget approved for this version</p>}
       <div className={styles.meta}>
         {saved ? `Saved by ${saved.author} · ${saved.createdAt.slice(0, 16).replace("T", " ")} UTC · …${saved.id.slice(-5)}` : "Current draft"}
         {v.parentId && ` · Based on …${v.parentId.slice(-5)}`}
