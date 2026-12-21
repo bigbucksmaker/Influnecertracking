@@ -1,3 +1,5 @@
+import {sessions,uniqueByPost} from "./session-evidence";
+import { bounds, recent } from "./observation";
 // ---------------------------------------------------------------------------
 // Live post tracking — the launch-day panel.
 //
@@ -11,10 +13,10 @@
 //  • Each tick reads ONLY the tracked post (one `tweets?tweet_ids=` id →
 //    15 credits, $0.00015), so realtime cadences stay cheap: 5s ticks ≈
 //    10.8K credits/hour (~$0.11/h) while a panel is open.
-//  • Quote DISCOVERY (advanced_search) runs every ~4 minutes and refreshes the
-//    metrics of the quote tweets it returns — QT numbers lag ≤4 min by design.
+//  • Quote DISCOVERY (advanced_search) runs when a tick is due after 120 seconds and refreshes the
+//    metrics of the quote tweets it returns — closed tabs can have much larger gaps.
 //  • Ticks are rate-limited server-side by `intervalSec` (floor 5s) no matter
-//    how many tabs are open; a per-minute cron covers closed-tab tracking.
+//    how many tabs are open; a ten-minute cron covers closed-tab tracking.
 //  • `maxDurationMin` auto-stops every tracker (default 24h) so a forgotten
 //    tracker cannot bleed credits.
 // ---------------------------------------------------------------------------
@@ -63,6 +65,7 @@ export interface LiveQuoteView {
 }
 
 export interface LiveTrackerSummary {
+  uniqueAcrossSessions?: number;
   id: string;
   label: string | null;
   status: string;
@@ -90,6 +93,9 @@ export interface LivePayload {
   tracker: LiveTrackerSummary;
   series: LiveSeriesPoint[];
   quotes: LiveQuoteView[];
+  timeline?: import('./launch-window').EventRow[];
+  truncated?:boolean;
+  quoteCheckedAt?:string|null;
   quoteTotals: {
     count: number;
     totalViews: number;
@@ -214,7 +220,9 @@ export async function getTrackerPayloadByToken(token: string): Promise<LivePaylo
     where: { shareToken: token },
     select: { id: true },
   });
-  return t ? getTrackerPayload(t.id) : null;
+  const result=t ? await getTrackerPayload(t.id) : null;
+  if(result) delete result.timeline; // Shared links retain their existing detail limit.
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -335,7 +343,7 @@ export async function tickTracker(id: string): Promise<{ fetched: boolean; stopp
   }
 
   // Periodically discover NEW quote tweets (also refreshes metrics of the
-  // QTs the search returns — QT numbers intentionally lag ≤4 min).
+  // QTs the search returns — only observed values are reported).
   if (
     !tracker.lastQuoteCheckAt ||
     now - tracker.lastQuoteCheckAt.getTime() >= QUOTE_CHECK_SEC * 1000
@@ -446,7 +454,7 @@ async function discoverQuotes(tracker: LiveTracker, accountId: string): Promise<
   // need kernel points. One batched read, capped, roster-priority.
   const staleRoster = await prisma.liveQuote.findMany({
     where: { trackerId: tracker.id, isRoster: true, tweetId: { notIn: [...seenIds] } },
-    orderBy: { views: "desc" },
+    orderBy: [{ capturedAt: "asc" }, {tweetId:"asc"}],
     take: ROSTER_KEEPALIVE_LIMIT,
     select: { tweetId: true },
   });
@@ -593,13 +601,20 @@ export async function listTrackers(campaignId?: string): Promise<LiveTrackerSumm
   for (const t of trackers as TrackerWithRels[]) {
     const [latestSnap, quoteCount, rosterQuoteCount] = await Promise.all([
       prisma.postSnapshot.findFirst({
-        where: { postId: t.postId },
+        where: { postId: t.postId,capturedAt:bounds(t.startedAt,t.stoppedAt) },
         orderBy: { capturedAt: "desc" },
       }),
       prisma.liveQuote.count({ where: { trackerId: t.id } }),
       prisma.liveQuote.count({ where: { trackerId: t.id, isRoster: true } }),
     ]);
     out.push(summarize(t, latestSnap ? toPoint(latestSnap) : null, quoteCount, rosterQuoteCount));
+  }
+  const repeated=sessions(out).filter(g=>g.length>1).flat();
+  if(repeated.length){
+    const ids=new Map(repeated.map(t=>[t.id,t.post.id] as const));
+    const quotes=await prisma.liveQuote.findMany({where:{trackerId:{in:[...ids.keys()]}},select:{trackerId:true,tweetId:true}});
+    const counts=uniqueByPost(quotes,ids);
+    for(const t of repeated)t.uniqueAcrossSessions=counts.get(t.post.id)??0;
   }
   return out;
 }
@@ -611,18 +626,23 @@ export async function getTrackerPayload(id: string): Promise<LivePayload | null>
   })) as TrackerWithRels | null;
   if (!t) return null;
 
-  const [snapsRaw, quotes] = await Promise.all([
+  const [newest, quotes, events] = await Promise.all([
     prisma.postSnapshot.findMany({
-      where: { postId: t.postId, capturedAt: { gte: new Date(t.startedAt.getTime() - 5 * 60_000) } },
-      orderBy: { capturedAt: "asc" },
-      take: 2000,
+      where: { postId: t.postId, capturedAt: bounds(t.startedAt,t.stoppedAt) },
+      orderBy: { capturedAt: "desc" },
+      take: 2001,
     }),
     prisma.liveQuote.findMany({
       where: { trackerId: id },
       orderBy: { postedAt: "desc" },
       take: 300,
     }),
+    prisma.liveQuote.findMany({where:{trackerId:id},select:{postedAt:true,tweetId:true,authorUsername:true,isRoster:true,views:true,engagements:true}}),
   ]);
+  const {points:snapsRaw,truncated}=recent(newest,2000);
+  // Read compact event fields for the full timeline, independently of the text feed cap.
+  const timeline=events.map(({postedAt,tweetId,authorUsername,isRoster,views})=>({postedAt:postedAt.toISOString(),tweetId,authorUsername,isRoster,views}));
+  const count=events.length, matched=events.filter(q=>q.isRoster),rosterCount=matched.length;
 
   // Display-side glitch filter: protects charts from any bad rows stored
   // before the ingest guard existed (views never legitimately halve).
@@ -649,17 +669,10 @@ export async function getTrackerPayload(id: string): Promise<LivePayload | null>
     isRoster: q.isRoster,
   }));
 
-  const rosterQuotes = quoteViews.filter((q) => q.isRoster);
   return {
-    tracker: summarize(t, latest, quoteViews.length, rosterQuotes.length),
-    series,
-    quotes: quoteViews,
-    quoteTotals: {
-      count: quoteViews.length,
-      totalViews: quoteViews.reduce((s, q) => s + q.views, 0),
-      totalEngagements: quoteViews.reduce((s, q) => s + q.engagements, 0),
-      rosterCount: rosterQuotes.length,
-      rosterViews: rosterQuotes.reduce((s, q) => s + q.views, 0),
-    },
+    tracker: summarize(t,latest,count,rosterCount),series,timeline,quotes:quoteViews,truncated,quoteCheckedAt:t.lastQuoteCheckAt?.toISOString()??null,
+    quoteTotals:{count,rosterCount,rosterViews:matched.reduce((n,q)=>n+q.views,0),
+      totalViews: events.reduce((s,row)=>s+row.views,0),
+      totalEngagements:events.reduce((s,row)=>s+row.engagements,0)}
   };
 }

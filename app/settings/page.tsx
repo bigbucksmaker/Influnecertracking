@@ -9,8 +9,7 @@ export default async function SettingsPage() {
   return (
     <>
       <PageHeader
-        title="Settings"
-        description="Tune scoring, budget cap, and polling cadence. Applies to the whole team workspace."
+        title="Workspace settings" description="Set scoring weights, spending limits and polling frequency for everyone."
       />
       <SettingsForm settings={settings} />
     </>

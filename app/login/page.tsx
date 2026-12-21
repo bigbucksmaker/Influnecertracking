@@ -11,7 +11,7 @@ export default async function LoginPage() {
   const domain = process.env.ALLOWED_EMAIL_DOMAIN ?? "atomikgrowth.com";
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4">
+    <div className="welcome flex min-h-screen items-center justify-center px-4">
       <div className="glass w-full max-w-sm animate-fade-up rounded-2xl border border-line p-8 shadow-pop">
         <div className="mb-6 flex items-center gap-3">
           <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-accent to-accent-700 text-lg font-bold text-white shadow-glow-accent">
@@ -24,7 +24,7 @@ export default async function LoginPage() {
         </div>
         <h1 className="text-lg font-semibold text-fg">Sign in</h1>
         <p className="mt-1 text-sm text-subtle">
-          Internal tool. Access is restricted to <b className="text-muted">@{domain}</b> Google accounts.
+          Use your <b className="text-muted">@{domain}</b> Google account.
         </p>
 
         <form action={signInGoogle} className="mt-6">

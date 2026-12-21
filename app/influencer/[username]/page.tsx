@@ -31,14 +31,14 @@ export default async function InfluencerPage({
     <>
       <div className="flex items-center justify-between gap-3">
         <Link href="/leaderboard" className="text-sm text-subtle hover:text-muted">
-          ← Back to leaderboard
+          ← Creator directory
         </Link>
         <RemoveInfluencerButton id={account.id} username={account.username} />
       </div>
 
-      <Card className="mt-3 p-5">
+      <Card className="personHero">
         <div className="flex flex-wrap items-start gap-4">
-          <Avatar src={account.profilePicture} alt={account.username} size={64} />
+          <Avatar src={account.profilePicture} alt={account.username} size={84} />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold text-fg">

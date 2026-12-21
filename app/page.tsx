@@ -46,14 +46,15 @@ export default async function DashboardPage() {
 
   const activeCount = accounts.filter((a) => a.status === "active").length;
   const dormant = accounts.filter((a) => a.status === "active" && a.pollingTier === "dormant").length;
+  const incomplete = accounts.filter((a) => !a.backfilledAt).length;
   const pricedCount = board.filter((r) => r.basisRate != null).length;
   const lastPollTs = accounts.map((a) => a.lastPolledAt).filter(Boolean).sort().pop();
 
   return (
     <>
       <PageHeader
-        title="Dashboard"
-        description="Shared workspace — vet, price, and monitor your X roster."
+        title="Creator overview"
+        description="Compare creator rates and reach, then check which campaigns need attention."
         actions={<RunPollButton />}
       />
 
@@ -65,16 +66,23 @@ export default async function DashboardPage() {
         lastPoll={lastPollTs ? relativeTime(lastPollTs) : "never"}
       />
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mb-6 space-y-2 text-sm text-muted">
+        <p>Dormant accounts still have tracking enabled. Priced counts enabled creators with a positive quote-tweet rate or, if unavailable, a positive post rate. A rate alone doesn’t establish value.</p>
+        <Link className="inline-block py-2 text-accent-400 underline" href="/accounts?history=incomplete">
+          Review incomplete history ({incomplete}) →
+        </Link>
+      </div>
+
+      <div className="overviewGrid">
         {/* 1. Best value — performance per dollar (the booking shortlist) */}
-        <Panel title="Best value" href="/leaderboard?preset=value" cta="Full ranking →">
+        <Panel title="Estimated value" href="/leaderboard?preset=value" cta="Full ranking →">
+          <p className="mb-2 text-xs text-muted">Based on organic reach and engagement per dollar, not paid results. Limited data excluded.</p>
           {bestValue.length === 0 ? (
             <div className="py-6 text-center text-sm text-subtle">
-              No priced creators with solid data yet. Set rates from the{" "}
+              No eligible estimates yet. Check recent posts and rates on the{" "}
               <Link href="/leaderboard" className="text-accent-400 hover:underline">
                 leaderboard
-              </Link>{" "}
-              (✎ rates).
+              </Link>.
             </div>
           ) : (
             <ol className="space-y-1.5">
@@ -113,11 +121,9 @@ export default async function DashboardPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 truncate text-sm font-medium text-fg">
                       {r.displayName ?? r.username}
-                      {r.lowConfidence && (
-                        <span title={(r.lowConfidenceReasons ?? []).join("; ")}><Badge color="amber">⚠</Badge></span>
-                      )}
                     </div>
                     <div className="truncate text-xs text-subtle">@{r.username}</div>
+                    {r.lowConfidence && <Badge color="amber">Limited data</Badge>}
                   </div>
                   <div className="text-right">
                     <div className="font-mono text-sm font-semibold tabular-nums text-fg">{formatNumber(r.medianViews)}</div>
@@ -130,7 +136,7 @@ export default async function DashboardPage() {
         </Panel>
 
         {/* 3. Movers — risers AND decliners with sparklines */}
-        <Panel title="Movers" href="/leaderboard?direction=rising" cta="All movers →">
+        <Panel title="Weekly changes" href="/leaderboard?direction=rising" cta="All movers →">
           <div className="space-y-3">
             <MoverGroup label="Rising" rows={risers} tone="up" empty="No risers this week." />
             <MoverGroup label="Falling" rows={decliners} tone="down" empty="No decliners this week." />
@@ -165,12 +171,14 @@ export default async function DashboardPage() {
                       <div className="font-mono text-sm font-semibold tabular-nums text-fg">
                         {formatRatio(c.medianDeliveryRatio)}
                       </div>
-                      {c.underdeliverCount > 0 ? (
+                      {c.placementCount === 0 ? (
+                        <span className="text-xs text-subtle">No placements</span>
+                      ) : c.underdeliverCount > 0 ? (
                         <Badge color="red">{c.underdeliverCount} under</Badge>
                       ) : c.blendedCpm != null ? (
                         <span className="text-xs text-money-400">${c.blendedCpm} CPM</span>
                       ) : (
-                        <span className="text-xs text-subtle">on track</span>
+                        <span className="text-xs text-subtle">{c.medianDeliveryRatio == null ? "Awaiting data" : "None flagged"}</span>
                       )}
                     </div>
                   </Link>
@@ -183,7 +191,7 @@ export default async function DashboardPage() {
         {/* 5. Needs attention — underdelivering, falling, low-confidence, dormant */}
         <Panel title="Needs attention" href="/leaderboard?direction=falling" cta="Review →">
           {attention.length === 0 ? (
-            <div className="py-6 text-center text-sm text-subtle">Nothing needs attention. 🎉</div>
+            <div className="py-6 text-center text-sm text-subtle">No delivery or creator alerts.</div>
           ) : (
             <ul className="space-y-1">
               {attention.map((a) => (
@@ -234,18 +242,18 @@ function StatStrip({
   lastPoll: string;
 }) {
   const cells = [
-    { lab: "Tracked", val: String(tracked) },
-    { lab: "Active", val: String(active) },
-    { lab: "Dormant", val: String(dormant) },
+    { lab: "Watchlist", val: String(tracked) },
+    { lab: "Tracking enabled", val: String(active) },
+    { lab: "Of those, dormant", val: String(dormant) },
     { lab: "Priced", val: String(priced), money: true },
     { lab: "Last poll", val: lastPoll },
   ];
   return (
-    <Card className="flex items-stretch overflow-x-auto p-0">
-      {cells.map((c, i) => (
+    <Card className="statLine">
+      {cells.map((c) => (
         <div
           key={c.lab}
-          className={`flex flex-1 flex-col gap-0.5 px-5 py-3 ${i > 0 ? "border-l border-line-soft" : ""}`}
+          className="statCell"
         >
           <span className="text-[10.5px] font-medium uppercase tracking-[0.08em] text-subtle">{c.lab}</span>
           <span className={`font-mono text-lg font-medium tabular-nums ${c.money ? "text-money-400" : "text-fg"}`}>
@@ -269,7 +277,7 @@ function Panel({
   children: React.ReactNode;
 }) {
   return (
-    <Card className="p-5">
+    <Card className="boardPanel">
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-sm font-semibold text-fg">{title}</h2>
         <Link href={href} className="text-xs text-accent-400 hover:underline">
@@ -308,6 +316,7 @@ function MoverGroup({
                 <Avatar src={r.profilePicture} alt={r.username} size={24} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm text-fg">{r.displayName ?? r.username}</div>
+                  {r.lowConfidence && <span className="text-xs text-warn">Limited data</span>}
                 </div>
                 <Sparkline values={r.viewsSparkline} />
                 <div className={`w-14 text-right font-mono text-sm font-semibold tabular-nums ${tone === "up" ? "text-pos" : "text-neg"}`}>

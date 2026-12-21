@@ -53,8 +53,8 @@ export default async function LeaderboardPage({
   return (
     <>
       <PageHeader
-        title="Leaderboard"
-        description={`Performance Score = ${reachPct}% median reach + ${engPct}% engagement rate, ${settings.normalization}-normalized over the trailing 7 days. Value Score = views & engagement per dollar. Sort or filter by any column.`}
+        title="Creator directory"
+        description={`Seven-day score: ${reachPct}% median reach and ${engPct}% engagement rate (${settings.normalization} normalization). Value measures performance per dollar.`}
         actions={
           <Link href="/settings" className="text-sm text-accent-400 hover:underline">
             Adjust weights →

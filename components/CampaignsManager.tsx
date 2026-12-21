@@ -9,6 +9,9 @@ import { formatNumber, formatRatio, formatUsd, relativeTime } from "@/lib/format
 
 export function CampaignsManager({ campaigns }: { campaigns: CampaignSummary[] }) {
   const router = useRouter();
+  const [query,setQuery]=useState('');
+  const [status,setStatus]=useState('');
+  const shown=campaigns.filter(c=>(!status||c.status===status)&&[c.name,c.client].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   const [open, setOpen] = useState(campaigns.length === 0);
   const [name, setName] = useState("");
   const [client, setClient] = useState("");
@@ -43,11 +46,10 @@ export function CampaignsManager({ campaigns }: { campaigns: CampaignSummary[] }
   }
 
   return (
-    <div className="space-y-4">
+    <div className="recordList space-y-4">
       <Card className="p-5">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-fg">New campaign</h2>
-          <button onClick={() => setOpen((o) => !o)} className="text-xs text-accent-400 hover:underline">
+        <div className="listTools"><input className="listSearch" type="search" aria-label="Find a campaign or client" placeholder="Campaign or client" value={query} onChange={e=>setQuery(e.target.value)}/><select className="listSearch" aria-label="Campaign status" value={status} onChange={e=>setStatus(e.target.value)}><option value="">All statuses</option>{Array.from(new Set(campaigns.map(c=>c.status))).map(s=><option key={s}>{s}</option>)}</select><span>{shown.length} of {campaigns.length}</span>
+          <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="action">
             {open ? "Hide" : "＋ Add campaign"}
           </button>
         </div>
@@ -93,7 +95,7 @@ export function CampaignsManager({ campaigns }: { campaigns: CampaignSummary[] }
       </Card>
 
       <div className="scroll-thin overflow-x-auto rounded-xl border border-line bg-surface">
-        <table className="data w-full text-sm">
+        <table className="data recordTable w-full text-sm">
           <thead className="border-b border-line bg-surface-2">
             <tr>
               <th className="px-3 py-2 text-left">Campaign</th>
@@ -113,47 +115,48 @@ export function CampaignsManager({ campaigns }: { campaigns: CampaignSummary[] }
             </tr>
           </thead>
           <tbody>
-            {campaigns.map((c) => (
+            {shown.map((c) => (
               <tr key={c.id} className="border-b border-line-soft last:border-0 hover:bg-surface-2">
-                <td className="px-3 py-2">
+                <td data-label="Campaign" className="px-3 py-2">
                   <Link href={`/campaigns/${c.id}`} className="font-medium text-accent-400 hover:underline">
                     {c.name}
                   </Link>
                 </td>
-                <td className="px-3 py-2 text-muted">{c.client}</td>
-                <td className="px-3 py-2">
+                <td data-label="Client" className="px-3 py-2 text-muted">{c.client}</td>
+                <td data-label="Status" className="px-3 py-2">
                   <Badge color={c.status === "active" ? "green" : "slate"}>{c.status}</Badge>
                 </td>
-                <td className="px-3 py-2 text-right tabular-nums">
+                <td data-label="Placements" className="px-3 py-2 text-right tabular-nums">
                   {c.placementCount}
                   {c.linkedCount < c.placementCount && (
                     <span className="ml-1 text-xs text-subtle">({c.linkedCount} linked)</span>
                   )}
                 </td>
-                <td className="px-3 py-2 text-right tabular-nums">{formatNumber(c.totalViews)}</td>
-                <td className="px-3 py-2 text-right tabular-nums">
+                <td data-label="Views delivered" className="px-3 py-2 text-right tabular-nums">{formatNumber(c.totalViews)}</td>
+                <td data-label="Median delivery" className="px-3 py-2 text-right tabular-nums">
                   {formatRatio(c.medianDeliveryRatio)}
                 </td>
-                <td className="px-3 py-2 text-right tabular-nums">
+                <td data-label="Spend" className="px-3 py-2 text-right tabular-nums">
                   {c.totalSpendUsd > 0 ? formatUsd(c.totalSpendUsd) : <span className="text-subtle">—</span>}
                 </td>
-                <td className="px-3 py-2 text-right tabular-nums">
+                <td data-label="Actual CPM" className="px-3 py-2 text-right tabular-nums">
                   {c.blendedCpm != null ? (
                     <span className="text-money-400">${c.blendedCpm}</span>
                   ) : (
                     <span className="text-subtle">—</span>
                   )}
                 </td>
-                <td className="px-3 py-2 text-right tabular-nums">
+                <td data-label="Underdelivering" className="px-3 py-2 text-right tabular-nums">
                   {c.underdeliverCount > 0 ? (
                     <Badge color="red">{c.underdeliverCount}</Badge>
                   ) : (
                     <span className="text-subtle">0</span>
                   )}
                 </td>
-                <td className="px-3 py-2 text-right text-subtle">{relativeTime(c.createdAt)}</td>
+                <td data-label="Created" className="px-3 py-2 text-right text-subtle">{relativeTime(c.createdAt)}</td>
               </tr>
             ))}
+            {!shown.length&&campaigns.length>0&&<tr><td colSpan={10}>No matching campaigns.</td></tr>}
             {campaigns.length === 0 && (
               <tr>
                 <td colSpan={10} className="px-3 py-10 text-center text-subtle">

@@ -1,14 +1,5 @@
 import type { Config } from "tailwindcss";
 
-/**
- * Operator-terminal dark design language, v2.
- * Semantic colour tokens — components reference role (surface, line, fg, muted…)
- * rather than raw palette values, so the whole app re-themes from here.
- *
- * Dual accent system:
- *   accent (violet) — performance, navigation, primary actions
- *   money  (teal)   — the value layer: rates, CPM, Value Score, spend
- */
 const config: Config = {
   content: [
     "./app/**/*.{ts,tsx}",
@@ -18,55 +9,55 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        bg: "#07080A", // page canvas
-        surface: "#0F1116", // cards / panels
-        "surface-2": "#161922", // raised / hover
-        "surface-3": "#1D2230", // highest elevation (popovers)
-        line: "#232833", // borders
-        "line-soft": "#181C25", // hairlines
-        fg: "#EDEFF3", // primary text
-        muted: "#9AA1AD", // secondary text
-        subtle: "#5F6673", // tertiary / captions
+        bg: "#FCFCFC",
+        surface: "#FFFFFF",
+        "surface-2": "#F5F5F5",
+        "surface-3": "#EEEEEE",
+        line: "#DEDEDE",
+        "line-soft": "#EBEBEB",
+        fg: "#111111",
+        muted: "#535353",
+        subtle: "#676767",
         accent: {
-          DEFAULT: "#7C6DF7",
-          400: "#9B8FFA",
-          600: "#6C5DF0",
-          700: "#5B49E0",
-          soft: "rgba(124,109,247,0.14)",
+          DEFAULT: "#161616",
+          400: "#282828",
+          600: "#343434",
+          700: "#0B0B0B",
+          soft: "#EEEEEE",
         },
         money: {
-          DEFAULT: "#2AC8B5",
-          400: "#54DCCB",
-          600: "#1FAE9D",
-          soft: "rgba(42,200,181,0.13)",
+          DEFAULT: "#105C49",
+          400: "#105C49",
+          600: "#084837",
+          soft: "#EBF6F1",
         },
-        pos: { DEFAULT: "#37C08A", soft: "rgba(55,192,138,0.14)" },
-        neg: { DEFAULT: "#F0616D", soft: "rgba(240,97,109,0.14)" },
-        warn: { DEFAULT: "#E7B23C", soft: "rgba(231,178,60,0.14)" },
-        // brand kept + remapped to accent tones for any un-swept references
+        pos: { DEFAULT: "#11724B", soft: "#E5F6EF" },
+        neg: { DEFAULT: "#B32636", soft: "#FFF0F1" },
+        warn: { DEFAULT: "#8C5206", soft: "#FFF4D9" },
         brand: {
-          50: "rgba(124,109,247,0.15)",
-          100: "rgba(124,109,247,0.22)",
-          500: "#7C6DF7",
-          600: "#6C5DF0",
-          700: "#5B49E0",
+          50: "#F5F5F5",
+          100: "#EAEAEA",
+          500: "#242424",
+          600: "#171717",
+          700: "#101010",
         },
       },
       fontFamily: {
         sans: ["var(--font-sans)", "system-ui", "sans-serif"],
-        mono: ["var(--font-mono)", "ui-monospace", "SFMono-Regular", "monospace"],
+        mono: [
+          "var(--font-mono)",
+          "ui-monospace",
+          "SFMono-Regular",
+          "monospace",
+        ],
       },
-      borderRadius: {
-        xl: "0.75rem",
-        "2xl": "1rem",
-      },
+      borderRadius: { xl: "0.625rem", "2xl": "0.8rem" },
       boxShadow: {
-        panel: "0 1px 2px rgba(0,0,0,0.4)",
-        "panel-hover":
-          "0 2px 6px rgba(0,0,0,0.45), 0 12px 32px -16px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.03)",
-        pop: "0 16px 48px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.04)",
-        "glow-accent": "0 0 0 1px rgba(124,109,247,0.35), 0 0 24px -6px rgba(124,109,247,0.5)",
-        "glow-money": "0 0 0 1px rgba(42,200,181,0.3), 0 0 24px -6px rgba(42,200,181,0.45)",
+        panel: "0 1px 2px #00000004",
+        "panel-hover": "0 4px 14px #0000000a",
+        pop: "0 12px 38px #00000018",
+        "glow-accent": "none",
+        "glow-money": "none",
       },
       keyframes: {
         "fade-up": {

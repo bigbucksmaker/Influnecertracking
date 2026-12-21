@@ -30,10 +30,11 @@ export function RatesEditor({
   const [post, setPost] = useState(initial.ratePost?.toString() ?? "");
   const [rt, setRt] = useState(initial.rateRetweet?.toString() ?? "");
   const [th, setTh] = useState(initial.rateThread?.toString() ?? "");
+  const [saveError,setSaveError]=useState(false);
   const [saving, setSaving] = useState(false);
 
   async function save() {
-    setSaving(true);
+    setSaveError(false);setSaving(true);
     try {
       await onSave({
         rateQuoteTweet: num(qt),
@@ -42,7 +43,7 @@ export function RatesEditor({
         rateThread: num(th),
       });
       onClose();
-    } finally {
+    } catch { setSaveError(true); } finally {
       setSaving(false);
     }
   }
@@ -64,6 +65,7 @@ export function RatesEditor({
           <Field label="Retweet" value={rt} onChange={setRt} />
           <Field label="Thread" value={th} onChange={setTh} />
         </div>
+        {saveError&&<p role="alert" className="text-sm text-neg">Save not confirmed. Refresh the directory before retrying.</p>}
         <div className="mt-4 flex justify-end gap-2">
           <button
             onClick={onClose}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import type { AccountOverview } from "@/lib/accounts";
 import { Card, Avatar, Badge } from "./ui";
@@ -23,6 +24,7 @@ export function AccountsManager({
   const [rateTh, setRateTh] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [backfillId,setBackfillId]=useState<string|null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   async function refresh() {
@@ -96,8 +98,18 @@ export function AccountsManager({
       }),
     );
 
-  const runBackfill = (a: AccountOverview) =>
-    act(a.id, () => fetch(`/api/accounts/${a.id}/backfill`, { method: "POST" }));
+  const runBackfill = async (a:AccountOverview)=>{
+    if(busyId)return;
+    setBackfillId(a.id);setBusyId(a.id);setMsg(null);
+    try{
+      const response=await fetch(`/api/accounts/${a.id}/backfill`,{method:'POST'});
+      const data=await response.json().catch(()=>null);
+      const result=data?.result;
+      setMsg(response.ok&&result?.ok?`@${a.username}: backfill complete. ${result.posts} eligible post observations.`:`@${a.username}: backfill completion not confirmed. Review stored posts before retrying.`);
+      await refresh();
+    }catch{setMsg(`@${a.username}: could not confirm completion. Refresh before retrying.`)}
+    finally{setBackfillId(null);setBusyId(null)}
+  };
 
   const remove = async (a: AccountOverview) => {
     if (
@@ -137,20 +149,37 @@ export function AccountsManager({
     );
   };
 
+  const [query, setQuery] = useState("");
+  const requested = useSearchParams().get("history");
+  const historyFilter = requested === "incomplete" || requested === "stored" || requested === "empty" ? requested : "";
+  const incomplete = accounts.filter((a) => !a.backfilledAt);
+  const storedCount = incomplete.filter((a) => a.postCount > 0).length;
+  const search = query.trim().toLowerCase();
+  const shown = (historyFilter ? incomplete : accounts).filter((a) => {
+    if (historyFilter === "stored" && !a.postCount) return false;
+    if (historyFilter === "empty" && a.postCount > 0) return false;
+    return [a.displayName, "@" + a.username, ...a.tags].join(" ").toLowerCase().includes(search);
+  });
+
+  function filterHistory(value: string) {
+    const url = new URL(window.location.href);
+    if (value) url.searchParams.set("history", value);
+    else url.searchParams.delete("history");
+    window.history.replaceState(null, "", url.href);
+  }
+
   return (
-    <div className="space-y-6">
-      <Card className="p-5">
-        <h2 className="text-sm font-semibold text-fg">Add influencers</h2>
+    <div className="recordList space-y-6">
+      <details className="createPanel" open={accounts.length===0}><summary>Add influencers</summary>
         <p className="mt-1 text-xs text-subtle">
-          Paste handles, @mentions, or profile URLs — separated by commas, spaces, or newlines. Each
-          new handle is backfilled with the last 7 days of posts.
+          Paste handles, @mentions, or profile URLs — separated by commas, spaces, or newlines. Optionally fetch the last 7 days of posts.
         </p>
         <form onSubmit={addAccounts} className="mt-3 space-y-3">
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
             rows={3}
-            placeholder="elonmusk, @naval&#10;https://x.com/paulg"
+            placeholder="@example_one, @example_two"
             className="w-full rounded-lg border border-line px-3 py-2 text-sm"
           />
           <div className="flex flex-wrap items-center gap-2">
@@ -185,46 +214,59 @@ export function AccountsManager({
               {busy ? "Adding…" : "Add to watchlist"}
             </button>
           </div>
-          {msg && <div className="rounded-lg bg-surface-2 p-2 text-xs text-muted">{msg}</div>}
-        </form>
-      </Card>
 
+        </form>
+      </details>
+
+      {msg&&<p role="status" className="text-sm text-muted">{msg}</p>}
       <Card className="overflow-hidden">
-        <div className="flex items-center justify-between border-b border-line px-5 py-3">
+        <div className="flex flex-wrap gap-3 items-center justify-between border-b border-line px-5 py-3">
           <h2 className="text-sm font-semibold text-fg">
-            Watchlist <span className="text-subtle">· {accounts.length}</span>
+            Watchlist <span className="text-subtle">· {shown.length} of {accounts.length}</span>
           </h2>
+          <select className="listSearch" aria-label="Filter by history" value={historyFilter} onChange={(e) => filterHistory(e.target.value)}>
+            <option value="">All history statuses</option>
+            <option value="incomplete">Incomplete ({incomplete.length})</option>
+            <option value="stored">Incomplete · posts stored ({storedCount})</option>
+            <option value="empty">Incomplete · no posts ({incomplete.length - storedCount})</option>
+          </select>
+          <input className="listSearch" type="search" aria-label="Search watchlist" placeholder="Name, handle or niche" value={query} onChange={e=>setQuery(e.target.value)}/>
         </div>
+        {incomplete.length > 0 && (
+          <p className="px-5 py-3 text-xs text-muted">
+            Incomplete means no completed backfill is recorded, not necessarily a failure. Open the profile to review stored posts before using Backfill, which may use credits.
+          </p>
+        )}
         <div className="scroll-thin overflow-x-auto">
-          <table className="data w-full text-sm">
+          <table className="data recordTable w-full text-sm">
             <thead className="border-b border-line bg-surface-2">
               <tr>
                 <th className="px-4 py-2">Account</th>
                 <th className="px-4 py-2 text-left">Niches</th>
                 <th className="px-4 py-2 text-right">Followers</th>
                 <th className="px-4 py-2 text-right">Posts</th>
-                <th className="px-4 py-2 text-left">Tier</th>
-                <th className="px-4 py-2 text-left">Backfill</th>
+                <th className="px-4 py-2 text-left">Polling tier</th>
+                <th className="px-4 py-2 text-left">History</th>
                 <th className="px-4 py-2 text-left">Last poll</th>
                 <th className="px-4 py-2 text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {accounts.map((a) => (
+              {shown.map((a) => (
                 <tr key={a.id} className="border-b border-line-soft last:border-0">
-                  <td className="px-4 py-2">
+                  <td data-label="Account" className="px-4 py-2">
                     <Link href={`/influencer/${a.username}`} className="flex items-center gap-2">
                       <Avatar src={a.profilePicture} alt={a.username} size={28} />
-                      <span>
+                      <span className="min-w-0">
                         <span className="block font-medium text-fg">
                           {a.displayName ?? a.username}
                         </span>
                         <span className="block text-xs text-subtle">@{a.username}</span>
+                        {a.status === "paused" && <Badge color="amber">Tracking paused</Badge>}
                       </span>
-                      {a.status === "paused" && <Badge color="amber">paused</Badge>}
                     </Link>
                   </td>
-                  <td className="px-4 py-2">
+                  <td data-label="Niches" className="px-4 py-2">
                     <div className="flex flex-wrap items-center gap-1">
                       {a.tags.map((t) => (
                         <Badge key={t} color="purple">
@@ -236,49 +278,50 @@ export function AccountsManager({
                       </button>
                     </div>
                   </td>
-                  <td className="px-4 py-2 text-right tabular-nums">{formatNumber(a.currentFollowers)}</td>
-                  <td className="px-4 py-2 text-right tabular-nums">{formatNumber(a.postCount)}</td>
-                  <td className="px-4 py-2">
+                  <td data-label="Followers" className="px-4 py-2 text-right tabular-nums">{formatNumber(a.currentFollowers)}</td>
+                  <td data-label="Posts" className="px-4 py-2 text-right tabular-nums">{formatNumber(a.postCount)}</td>
+                  <td data-label="Polling tier" className="px-4 py-2">
                     <Badge color={a.pollingTier === "active" ? "blue" : "slate"}>{a.pollingTier}</Badge>
                   </td>
-                  <td className="px-4 py-2">
+                  <td data-label="History" className="px-4 py-2">
                     {a.backfilledAt ? (
-                      <Badge color="green">done</Badge>
+                      <Badge color="green">Backfilled</Badge>
                     ) : (
-                      <Badge color="amber">pending</Badge>
+                      <Badge color="amber">Incomplete · {a.postCount > 0 ? "posts stored" : "no posts"}</Badge>
                     )}
                   </td>
-                  <td className="px-4 py-2 text-subtle">
+                  <td data-label="Last poll" className="px-4 py-2 text-subtle">
                     {a.lastPolledAt ? relativeTime(a.lastPolledAt) : "never"}
                   </td>
-                  <td className="px-4 py-2">
-                    <div className="flex items-center justify-end gap-2 text-xs">
+                  <td data-label="Actions" className="px-4 py-2">
+                    <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
                       <button
                         onClick={() => runBackfill(a)}
-                        disabled={busyId === a.id}
+                        disabled={busyId !== null}
                         className="text-muted hover:text-accent-400 disabled:opacity-50"
                       >
-                        Backfill
+                        {backfillId===a.id?"Fetching…":"Backfill"}
                       </button>
                       <button
                         onClick={() => toggleStatus(a)}
-                        disabled={busyId === a.id}
+                        disabled={busyId !== null}
                         className="text-muted hover:text-warn disabled:opacity-50"
                       >
                         {a.status === "active" ? "Pause" : "Resume"}
                       </button>
                       <button
                         onClick={() => remove(a)}
-                        disabled={busyId === a.id}
+                        disabled={busyId !== null}
                         className="rounded-md border border-neg/40 px-2 py-1 font-medium text-neg hover:bg-neg-soft disabled:opacity-50"
                         title={`Delete @${a.username} and all its data`}
                       >
-                        {busyId === a.id ? "Removing…" : "Remove"}
+                        Remove
                       </button>
                     </div>
                   </td>
                 </tr>
               ))}
+              {!shown.length&&accounts.length>0&&<tr><td colSpan={8}>No matching accounts.</td></tr>}
               {accounts.length === 0 && (
                 <tr>
                   <td colSpan={8} className="px-4 py-10 text-center text-subtle">
