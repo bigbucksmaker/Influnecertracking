@@ -2,7 +2,13 @@ import { z } from "zod";
 import { requireUser } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import { tier, settings } from "@/lib/studio-config";
-import { bookingIssue, budget, categories, reasons } from "@/lib/studio";
+import { bookingIssue, categories, reasons } from "@/lib/studio";
+import {
+  allowance,
+  maxCreatorBudget,
+  needsOverride,
+  objectives,
+} from "@/lib/studio-limits";
 import { getAnthropic, NICHE_MODEL } from "@/lib/anthropic";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -24,8 +30,13 @@ const draft = brief.extend({
   tier,
   method: z.enum(["Proven", "Balanced", "Audience fit"]).optional(),
   tags: z.array(z.string().max(100)).max(250).optional(),
-  reference: z.string().max(300).optional(),
-  historyOn: z.boolean().optional(),
+  creatorBudget: z.number().int().min(0).max(maxCreatorBudget).optional(),
+  objectives: z
+    .array(z.enum(objectives))
+    .max(objectives.length)
+    .refine((a) => new Set(a).size === a.length)
+    .optional(),
+  description: z.string().max(800).optional(),
   parentId: z.string().min(1).max(60).optional(),
   locked: z.array(handle).max(200).optional(),
   category: z.string().refine((c) => categories.includes(c)),
@@ -40,8 +51,7 @@ const draft = brief.extend({
           .array(
             z.object({
               handle,
-              reason: z.string().max(300),
-              score: z.number().finite(),
+              reason: z.string().max(300).optional(),
             }),
           )
           .min(1)
@@ -51,6 +61,27 @@ const draft = brief.extend({
     .min(1)
     .max(200),
 });
+// Strip unrecognized fields (including historical references and member scores)
+// on both read and write. Never pass through free-form legacy match evidence.
+function sanitize<T extends z.infer<typeof draft>>(s: T) {
+  const selected = new Set<string>(s.objectives);
+  const prefix = "Objective fit: ";
+  for (const d of s.deals) {
+    for (const m of d.members) {
+      const fit = m.reason?.split(" / ").find((part) => part.startsWith(prefix));
+      const labels = fit?.slice(prefix.length).split(", ") ?? [];
+      m.reason =
+        labels.length && new Set(labels).size === labels.length &&
+        labels.every((label) => selected.has(label))
+          ? prefix + labels.join(", ")
+          : "Roster selection";
+    }
+  }
+  return s;
+}
+const stored = draft
+  .extend({ overrideApproved: z.boolean().optional() })
+  .transform(sanitize);
 const vote = z.object({
   planId: z.string().max(60),
   handle,
@@ -78,7 +109,7 @@ export async function GET(req: Request) {
         id: p.id,
         author: p.author,
         createdAt: p.createdAt.toISOString(),
-        snapshot: draft.parse(JSON.parse(p.snapshot)),
+        snapshot: stored.parse(JSON.parse(p.snapshot)),
         decisions: p.decisions,
       })),
       decisions,
@@ -235,7 +266,8 @@ export async function POST(req: Request) {
     if (body?.action === "save") {
       const parsed = draft.safeParse(body.snapshot);
       if (!parsed.success) return bad();
-      const s = parsed.data;
+      // Only stored snapshots accept overrideApproved. The input schema strips it.
+      const s: z.infer<typeof draft> & { overrideApproved?: boolean } = sanitize(parsed.data);
       const policy = await settings();
       const allowed = policy?.tiers.find((t) => t.name === s.tier.name);
       if (
@@ -243,11 +275,19 @@ export async function POST(req: Request) {
         !allowed ||
         s.margin < policy.margins.min ||
         s.margin > policy.margins.max ||
+        s.tier.fee < allowed.fee ||
+        s.tier.fee > (allowed.high ?? allowed.fee) ||
         allowed.repost !== s.tier.repost ||
         allowed.min !== s.tier.min ||
         allowed.max !== s.tier.max
       )
         return bad();
+      s.tier = { ...allowed, fee: s.tier.fee, aim: s.tier.aim };
+      if (needsOverride(s.tier, s.margin, s.other, s.creatorBudget)) {
+        if (body.approveOverride !== true)
+          return reply({ error: "Approve the below-margin creator budget before saving." }, 400);
+        s.overrideApproved = true;
+      }
       const handles = s.deals.flatMap((d) => d.members.map((m) => m.handle));
       if (
         handles.length < s.tier.min ||
@@ -255,7 +295,7 @@ export async function POST(req: Request) {
         new Set(handles).size !== handles.length ||
         s.deals.some((d) => d.shared !== d.members.length > 1) ||
         s.deals.reduce((a, d) => a + d.rate, 0) >
-          budget(s.tier, s.margin, s.other)
+          (s.creatorBudget ?? allowance(s.tier, s.margin, s.other))
       )
         return bad();
       const accounts = await prisma.account.findMany({
@@ -292,7 +332,7 @@ export async function POST(req: Request) {
           where: { id: s.parentId },
         });
         if (!parent) return bad();
-        const old = draft.parse(JSON.parse(parent.snapshot));
+        const old = stored.parse(JSON.parse(parent.snapshot));
         if (old.client !== s.client || old.domain !== s.domain) return bad();
       }
       const p = await prisma.studioPlan.create({
@@ -306,7 +346,7 @@ export async function POST(req: Request) {
       const v = parsed.data;
       const p = await prisma.studioPlan.findUnique({ where: { id: v.planId } });
       if (!p) return bad();
-      const s = draft.parse(JSON.parse(p.snapshot));
+      const s = stored.parse(JSON.parse(p.snapshot));
       if (!s.deals.some((d) => d.members.some((m) => m.handle === v.handle)))
         return bad();
       const key = { planId: v.planId, reviewer: gate.email, handle: v.handle };

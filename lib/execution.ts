@@ -1,3 +1,6 @@
+// @ts-ignore -- Native Node execution tests require explicit TS extensions.
+import { allowance, maxCreatorBudget, needsOverride } from "./studio-limits.ts";
+
 export type Confirmation = "Pending" | "Contacted" | "Confirmed" | "Declined";
 export type Member = {
   handle: string;
@@ -15,6 +18,8 @@ export type Agreement = {
 export type Board = { deals: Agreement[]; expenses: number | null };
 export type Terms = {
   originalSpend: number;
+  creatorBudget?: number;
+  overrideApproved?: boolean;
   client: string;
   domain: string;
   category: string;
@@ -109,9 +114,23 @@ export function initialize(s: {
   tier: { name: string; fee: number; repost: number; min: number; max: number };
   margin: number;
   other: number;
+  creatorBudget?: number;
+  overrideApproved?: boolean;
+  objectives?: string[];
+  description?: string;
   deals: { members: { handle: string }[]; shared: boolean; rate: number }[];
 }) {
+  const ceiling = s.creatorBudget;
+  check(
+    ceiling === undefined ||
+      (Number.isSafeInteger(ceiling) && ceiling >= 0 && ceiling <= maxCreatorBudget),
+    "Invalid saved creator budget.",
+  );
+  const exception = needsOverride(s.tier, s.margin, s.other, ceiling);
+  check(!exception || s.overrideApproved === true, "Approve the budget override before execution.");
   const terms: Terms = {
+    ...(ceiling === undefined ? {} : { creatorBudget: ceiling }),
+    ...(exception ? { overrideApproved: true } : {}),
     originalSpend: s.deals.reduce((sum, d) => sum + d.rate, 0),
     client: s.client,
     domain: s.domain,
@@ -147,12 +166,20 @@ export function initialize(s: {
   };
   check(
     totals(terms, board).planned <=
-      Math.floor((terms.fee * (100 - terms.margin)) / 100) -
-        terms.repost -
-        terms.reserve,
+      (ceiling ?? allowance(terms, terms.margin, terms.reserve)),
     "Saved plan exceeds its budget.",
   );
   return { terms, board };
+}
+function replacementLimit(t: Terms, board: Board) {
+  const room = allowance(t, t.margin, board.expenses ?? t.reserve);
+  if (t.creatorBudget === undefined) return room;
+  // The exception authorizes a fixed shortfall at the saved reserve. Extra
+  // expenses consume that room; savings never raise the custom ceiling.
+  const shortfall = t.overrideApproved === true
+    ? Math.max(0, t.creatorBudget - allowance(t, t.margin, t.reserve))
+    : 0;
+  return Math.min(t.creatorBudget, room + shortfall);
 }
 function evidence(link: string, h: string) {
   if (!link) return "";
@@ -256,10 +283,7 @@ export function change(terms: Terms, prev: Board, c: Command) {
         deal.termsChecked = false;
         review.add(deal);
         check(
-          totals(terms, board).planned <=
-            Math.floor((terms.fee * (100 - terms.margin)) / 100) -
-              terms.repost -
-              (board.expenses ?? terms.reserve),
+          totals(terms, board).planned <= replacementLimit(terms, board),
           "Replacement exceeds available creator budget.",
         );
         break;

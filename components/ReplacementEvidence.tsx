@@ -22,25 +22,6 @@ function cost(d?: Deal) {
   return `${money.format(d.rate)}${d.shared || d.members.length > 1 ? ` shared · ${d.members.length} seats` : " · solo"}`;
 }
 
-// Only count roster statuses. Titles, clients and free-text notes stay out of the preview.
-function usage(handle: string, history: Policy["history"]) {
-  if (!history?.length) return "History unavailable";
-  let lists = 0,
-    posted = 0,
-    paid = 0,
-    bundled = 0;
-  for (const { members } of history) {
-    if (!Object.hasOwn(members, handle)) continue;
-    const status = members[handle];
-    lists++;
-    if (status.startsWith("posted")) posted++;
-    if (status.startsWith("paid")) paid++;
-    if (status.endsWith("Bundle")) bundled++;
-  }
-  if (!lists) return "No prior lists";
-  return `${lists} ${lists === 1 ? "list" : "lists"} · ${posted} marked posted · ${paid} paid only${bundled ? ` · ${bundled} bundled` : ""}`;
-}
-
 export default function ReplacementEvidence({
   outgoing,
   incoming,
@@ -64,7 +45,7 @@ export default function ReplacementEvidence({
       (!p.thin || p.engagement > 0);
     return {
       Creator: `@${handle}`,
-      "Past use": usage(handle, policy.history),
+
       "Median engagement": measured
         ? p.engagement.toLocaleString("en-US")
         : "Unavailable",

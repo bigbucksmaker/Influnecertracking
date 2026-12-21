@@ -196,6 +196,7 @@ export default function CampaignDesk({ query }: { query: string }) {
                 {metrics.seats} creators · {board.deals.length} agreements ·{" "}
                 {usd(metrics.planned)} planned · {metrics.margin.toFixed(1)}%
                 projected margin
+                {terms.creatorBudget!==undefined&&<><br/>{terms.overrideApproved?"Above-standard budget approved":"Custom creator budget"}: {usd(terms.creatorBudget)}</>}
               </p>
               <p>
                 Fee {usd(terms.fee)} · Reposts {usd(terms.repost)} · Reserve{" "}
