@@ -65,7 +65,7 @@
   color: #393939;
 }
 
-.cards .card:enabled:hover {
+.cards .card[aria-pressed="false"]:enabled:hover {
   border-color: #595959;
   background: #f7f7f7;
 }
