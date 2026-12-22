@@ -125,6 +125,7 @@ function Finances({ run, send, busy }: Props) {
             {Number.isFinite(x.margin) ? x.margin.toFixed(1) + "%" : "—"} margin · {t.margin}% target
             <br />
             {b.expenses === null ? "Using reserve" : "Using actual expenses"}
+            {t.creatorBudget!==undefined&&<><br />{t.overrideApproved?"Approved exception":"Creator limit"}: {money(t.creatorBudget)}</>}
           </small>
         </div>
       </div>

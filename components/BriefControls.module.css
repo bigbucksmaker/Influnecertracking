@@ -1,0 +1,133 @@
+.brief,
+.budget {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  margin: 14px 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: #212121;
+  font-variant-numeric: tabular-nums;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.line label {
+  flex: none;
+  min-width: 0;
+  margin: 0;
+}
+
+.hint {
+  color: #606060;
+  font-size: 12px;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin-bottom: 7px;
+}
+
+.cards button.card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  padding: 10px;
+  margin: 0;
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+  border: 1px solid #dcdcdc;
+  border-radius: 9px;
+  background: white;
+  color: #252525;
+}
+
+.card span {
+  display: grid;
+  place-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #efefef;
+  color: #393939;
+}
+
+.cards .card[aria-pressed="false"]:enabled:hover {
+  border-color: #595959;
+  background: #f7f7f7;
+}
+
+.cards button.card[aria-pressed="true"] {
+  background: #191919;
+  border-color: #191919;
+  color: white;
+}
+
+.brief textarea,
+.budget input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0;
+  background: white;
+}
+
+.brief textarea {
+  resize: vertical;
+  min-height: 76px;
+}
+
+.budget input[type="number"] {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.budget input.slider {
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  margin-bottom: -7px;
+  accent-color: #191919;
+}
+
+.budget .line button {
+  padding: 6px 8px;
+  margin: 0;
+  font-size: 12px;
+  min-height: 32px;
+}
+
+.warning {
+  font-size: 13px;
+  background: #fff3dc;
+  color: #7a4200;
+  padding: 8px 10px;
+  border-radius: 7px;
+  margin-top: 6px;
+}
+
+.brief :focus-visible,
+.budget :focus-visible {
+  outline: 2px solid #215daf;
+  outline-offset: 2px;
+}
+
+@media (max-width: 370px) {
+  .cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

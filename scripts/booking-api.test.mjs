@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { z } from "zod";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
-import { bookingIssue, budget, categories, reasons } from "../lib/studio.ts";
+import { allowance,maxCreatorBudget,needsOverride,objectives } from "../lib/studio-limits.ts";
+import { bookingIssue, categories, reasons } from "../lib/studio.ts";
 function source(path) {
   return stripTypeScriptTypes(
     readFileSync(new URL(path, import.meta.url), "utf8"),
   )
-    .replace(/^import .*$/gm, "")
+    .replace(/^import [^;]*;/gm, "")
     .replace(/^export /gm, "");
 }
 const { tier, schema } = new Function(
@@ -78,7 +79,7 @@ const post = new Function(
   "tier",
   "settings",
   "bookingIssue",
-  "budget",
+  "allowance", "maxCreatorBudget", "needsOverride", "objectives",
   "categories",
   "reasons",
   "getAnthropic",
@@ -91,7 +92,7 @@ const post = new Function(
   tier,
   async () => policy,
   bookingIssue,
-  budget,
+  allowance,maxCreatorBudget,needsOverride,objectives,
   categories,
   reasons,
   provider,

@@ -1,3 +1,4 @@
+import { builderPolicy } from "@/lib/private-match";
 import { requireUser } from "@/lib/api";
 import { redirect } from "next/navigation";
 import { cachedLeaderboard } from "@/lib/cache";
@@ -43,15 +44,7 @@ export default async function Page() {
     <>
       <Studio
         admin={!!admin}
-        policy={{
-          ...policy,
-          shared: Array.from(
-            new Set([
-              ...policy.shared,
-              ...policy.agreements.flatMap((a) => a.handles),
-            ]),
-          ),
-        }}
+        policy={builderPolicy(policy)}
         creators={creators}
         email={gate.email}
       />

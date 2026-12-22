@@ -2,10 +2,7 @@
 import { useEffect, useState } from "react";
 import {
   allocate,
-  historyModel,
   budget,
-  rank,
-  categories,
   reasons,
   type Policy,
   type Creator,
@@ -34,7 +31,31 @@ import {
 } from "@/lib/roster-scenarios";
 import { rosterWorkbook } from "@/lib/roster-workbook";
 import { Avatar } from "./ui";
-import RosterCompanions from "./RosterCompanions";
+import { Objectives, CreatorBudget } from "./BriefControls";
+import { needsOverride } from "@/lib/studio-limits";
+async function matchPool(
+  tier: Policy["tiers"][number],
+  category: string,
+  tags: string[],
+  goals: string[],
+  bundles: { handles: string[]; rate: number }[],
+): Promise<Deal[]> {
+  const r = await fetch("/api/studio/match", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      tier: tier.name,
+      aim: tier.aim,
+      category,
+      tags,
+      goals,
+      bundles,
+    }),
+  });
+  const data = await r.json();
+  if (!r.ok) throw Error(data.error || "Unable to match creators.");
+  return data.pool;
+}
 import styles from "./Studio.module.css";
 type Plan = {
   snapshot: Revision;
@@ -213,53 +234,26 @@ export default function Studio({
     [dirty, setDirty] = useState(false),
     [pool, setPool] = useState<Deal[]>([]),
     [search, setSearch] = useState("");
-  const [reference, setReference] = useState("");
-  const [useHistory, setUseHistory] = useState(true);
+  const [goals, setGoals] = useState<string[]>([]);
+  const [creatorBudget, setBudget] = useState<number>();
   const [locked, lock] = useState<Set<string>>(new Set()),
     [versions, showVersions] = useState(false),
     [method, choose] = useState<Method>("Proven"),
     [parent, lineage] = useState<string | undefined>(),
     [rawPool, setRawPool] = useState<Deal[]>([]);
   const [description, describe] = useState("");
-  const [audiences, setAudiences] = useState({ primary: "", secondary: "" });
-  const [suggested, setSuggested] = useState({ primary: "", secondary: "" });
-  const note = [
-    description.trim(),
-    audiences.primary.trim()
-      ? "Primary audience: " + audiences.primary.trim()
-      : "",
-    audiences.secondary.trim()
-      ? "Secondary audience: " + audiences.secondary.trim()
-      : "",
-  ]
-    .filter(Boolean)
-    .join("\n");
   function resetSuggestions() {
     setOrigin("");
     setBriefError("");
     setTags([]);
     setCategory("Other");
-    setSuggested({ primary: "", secondary: "" });
-  }
-  function clearNotes() {
-    describe("");
-    setAudiences({ primary: "", secondary: "" });
-    setSuggested({ primary: "", secondary: "" });
+    found(null);
   }
   const [origin, setOrigin] = useState("");
   const applied = !!origin;
   const [briefError, setBriefError] = useState("");
   function clearProduct() {
-    clearNotes();
     resetSuggestions();
-    found(null);
-    setReference("");
-  }
-  function editTopics() {
-    if (!resetBrief()) return false;
-    setOrigin("Team selection");
-    setBriefError("");
-    return true;
   }
   const [research, found] = useState<{
     source: string;
@@ -269,17 +263,28 @@ export default function Studio({
     tags: string[];
   } | null>(null);
   const [variants, offer] = useState<ReturnType<typeof scenario>[]>([]);
-  const history = policy.history ?? [];
+
   const choices = Array.from(new Set(creators.flatMap((c) => c.tags))).sort();
-  const room = budget(tier, margin, other);
-  const termsOk = validTerms(tier, margin, other);
+  const standard = budget(tier, margin, other),
+    room = creatorBudget ?? standard;
+  const exception = needsOverride(tier, margin, other, creatorBudget);
+  const baseTier = policy.tiers.find((t) => t.name === tier.name)!;
+  const termsOk =
+    validTerms(tier, margin, other) &&
+    tier.fee >= baseTier.fee &&
+    tier.fee <= (baseTier.high ?? baseTier.fee) &&
+    (creatorBudget === undefined ||
+      (Number.isSafeInteger(creatorBudget) &&
+        creatorBudget >= 0 &&
+        creatorBudget <= 100000));
   const draft: Revision | null = roster && {
     ...priceDraft(roster, tier, margin, other),
     method,
     tags,
     locked: [...locked],
-    reference,
-    historyOn: useHistory,
+    creatorBudget,
+    objectives: goals,
+    description: description.trim() || undefined,
     parentId: parent,
   };
   const state = { roster, locked, method, pool, rawPool, category, tags };
@@ -323,7 +328,11 @@ export default function Studio({
           typeof policy.booking?.[d.members[0].handle] !== "number",
       )
       .map((d) => "@" + d.members[0].handle) ?? [];
-  const issue = draft ? draftIssue(draft, room) : "";
+  const issue = draft
+    ? !termsOk
+      ? "Check budget and package terms."
+      : draftIssue(draft, room)
+    : "";
   function allowDiscard() {
     return (
       !roster ||
@@ -459,7 +468,9 @@ export default function Studio({
       setBusy(false);
     }
   }
-  function restore(p: { snapshot: Revision; id: string }) {
+  async function restore(p: { snapshot: Revision; id: string }) {
+    if (busy) return;
+    setBusy(true);
     try {
       const v = p.snapshot,
         old = v.tier,
@@ -478,17 +489,12 @@ export default function Studio({
       const agreements = v.deals
         .filter((d) => d.shared)
         .map((d) => ({ rate: d.rate, handles: keys([d]) }));
-      const settings = v.historyOn ?? true;
-      const available = rank(
-        creators,
-        policy,
+      const available = await matchPool(
+        old,
         v.category,
         v.tags ?? [],
-        votes,
+        v.objectives ?? [],
         agreements,
-        settings
-          ? { client: v.client, aim: old.aim, reference: v.reference }
-          : undefined,
       );
       const changed = v.deals.filter(
         (d) =>
@@ -506,14 +512,14 @@ export default function Studio({
         );
       if (!allowDiscard()) return;
       clearTrail();
-      clearNotes();
+      describe(v.description ?? "");
+      setGoals(v.objectives ?? []);
+      setBudget(v.creatorBudget);
       setClient(v.client);
       setUrl(v.domain);
       setCategory(v.category);
       setTier(old);
       setTags(v.tags ?? []);
-      setUseHistory(settings);
-      setReference(v.reference ?? "");
       setMargin(v.margin);
       setOther(v.other);
       setContracts(
@@ -536,24 +542,31 @@ export default function Studio({
             ] as const,
         ),
       );
-      setPool(
-        scenario(
-          available,
-          [],
-          new Set(),
-          { ...old, aim: 0 },
-          0,
-          v.method ?? "Proven",
-          restoredHits,
-          allocate,
-        ).pool,
-      );
+      const restoredPool = scenario(
+        available,
+        [],
+        new Set(),
+        { ...old, aim: 0 },
+        0,
+        v.method ?? "Proven",
+        restoredHits,
+        allocate,
+      ).pool;
+      setPool(restoredPool);
       setRawPool(available);
       setRoster({
         client: v.client,
         domain: v.domain,
         category: v.category,
-        deals: v.deals,
+        deals: v.deals.map(
+          (d) =>
+            restoredPool.find(
+              (x) =>
+                x.rate === d.rate &&
+                x.members.length === d.members.length &&
+                x.members.every((m) => keys([d]).includes(m.handle)),
+            ) ?? { ...d, members: d.members.map((m) => ({ ...m, score: 0 })) },
+        ),
       });
       setDirty(true);
       setView("Explore");
@@ -566,6 +579,8 @@ export default function Studio({
       );
     } catch (e) {
       setMsg(message(e));
+    } finally {
+      setBusy(false);
     }
   }
   async function classify() {
@@ -574,14 +589,15 @@ export default function Studio({
       action: "suggest",
       ...input,
       description: description.trim() || undefined,
-      primary: audiences.primary.trim() || undefined,
-      secondary: audiences.secondary.trim() || undefined,
       tags: choices.filter((t) => t !== "Roster").slice(0, 250),
     });
-    setSuggested({ primary: x.primary || "", secondary: x.secondary || "" });
     setCategory(x.category);
     setTags(x.tags);
-    setOrigin(note ? "AI · manual description" : "AI · name and domain only");
+    setOrigin(
+      description.trim()
+        ? "AI · manual description"
+        : "AI · name and domain only",
+    );
     setBriefError("");
     return x as { category: string; tags: string[] };
   }
@@ -589,19 +605,8 @@ export default function Studio({
     setOrigin("");
     setBriefError(
       message(e) +
-        " No roster was built. Your inputs are still here. Retry or build with current settings to skip AI.",
+        " No roster was built. Your inputs are still here. Retry or build without AI.",
     );
-  }
-  async function previewBrief() {
-    setBusy(true);
-    setMsg("");
-    try {
-      await classify();
-    } catch (e) {
-      failed(e);
-    } finally {
-      setBusy(false);
-    }
   }
   async function generate(ai: boolean) {
     setBusy(true);
@@ -629,11 +634,14 @@ export default function Studio({
           return;
         }
       } else if (!origin) {
-        setOrigin(
-          note
-            ? "Current settings · description not used"
-            : "Current settings · no AI",
-        );
+        const words = description.toLowerCase();
+        selected = choices
+          .filter(
+            (t) =>
+              t !== "Roster" && t.length > 1 && words.includes(t.toLowerCase()),
+          )
+          .slice(0, 4);
+        setOrigin("No AI · direct topic matches and objectives");
         setBriefError("");
       }
       const bundles = contracts
@@ -646,17 +654,7 @@ export default function Studio({
             handles: handles.map((h) => h.replace(/^@/, "").toLowerCase()),
           };
         });
-      const options = rank(
-        creators,
-        policy,
-        cat,
-        selected,
-        votes,
-        bundles,
-        useHistory
-          ? { client: input.client, aim: tier.aim, reference }
-          : undefined,
-      );
+      const options = await matchPool(tier, cat, selected, goals, bundles);
       const result = build(options, method, selected),
         deals = result.deals;
       offer([]);
@@ -683,7 +681,18 @@ export default function Studio({
     if (busy || !draft || issue) return;
     setBusy(true);
     try {
-      const saved = await call({ action: "save", snapshot: draft });
+      if (
+        exception &&
+        !window.confirm(
+          `Approve a ${usd(room)} creator limit for this version? Standard allowance: ${usd(standard)}. Current spend: ${usd(cost)} (${((profit * 100) / tier.fee).toFixed(1)}% margin). At the full limit: ${(((tier.fee - tier.repost - other - room) * 100) / tier.fee).toFixed(1)}% margin, versus ${margin}% target. This may allow a loss. Cancel to keep editing.`,
+        )
+      )
+        return;
+      const saved = await call({
+        action: "save",
+        snapshot: draft,
+        approveOverride: exception,
+      });
       lineage(saved.id);
       setDirty(false);
       setMsg("Saved a new version. Review is optional.");
@@ -719,17 +728,6 @@ export default function Studio({
     selectedHandles = new Set(
       ds.flatMap((d) => d.members.map((m) => m.handle)),
     );
-  const model =
-    draft && useHistory && history.length
-      ? historyModel(history, draft.category, {
-          client: draft.client,
-          aim: tier.aim,
-          reference,
-        })
-      : null;
-  const pastPicks = model
-    ? Array.from(selectedHandles).map((h) => model.evidence(h))
-    : [];
   const available = pool.filter(
     (d) =>
       !d.members.some((m) => selectedHandles.has(m.handle)) &&
@@ -901,12 +899,16 @@ export default function Studio({
                     View target
                     <select
                       value={tier.name}
-                      onChange={(e) =>
-                        resetBrief() &&
-                        setTier(
-                          policy.tiers.find((t) => t.name === e.target.value)!,
-                        )
-                      }
+                      onChange={(e) => {
+                        if (resetBrief()) {
+                          setBudget(undefined);
+                          setTier(
+                            policy.tiers.find(
+                              (t) => t.name === e.target.value,
+                            )!,
+                          );
+                        }
+                      }}
                     >
                       {policy.tiers.map((t) => (
                         <option key={t.name}>{t.name}</option>
@@ -914,6 +916,20 @@ export default function Studio({
                     </select>
                   </label>
                 </div>
+                <Objectives
+                  value={goals}
+                  onChange={(x) => {
+                    if (resetBrief()) setGoals(x);
+                  }}
+                  description={description}
+                  onDescription={(x) => {
+                    if (resetBrief()) {
+                      resetSuggestions();
+                      describe(x);
+                    }
+                  }}
+                  disabled={busy}
+                />
                 <details>
                   <summary>Research homepage · optional</summary>
                   <p>
@@ -944,11 +960,8 @@ export default function Studio({
                         Audience:{" "}
                         {research.audience
                           ? `“${research.audience}”`
-                          : "Not stated clearly. Review topic choices manually."}
+                          : "Not specified."}
                       </p>
-                      <strong>
-                        {research.category} · {research.tags.join(" · ")}
-                      </strong>
                       <button
                         onClick={() => {
                           if (!resetBrief()) return;
@@ -957,65 +970,30 @@ export default function Studio({
                           found(research);
                           setOrigin("Homepage excerpts");
                           setBriefError("");
-                          clearNotes();
-                          setMsg(
-                            "Applied. Build with these settings to keep these topics.",
+                          describe(
+                            [research.summary, research.audience]
+                              .filter(Boolean)
+                              .join(" ")
+                              .slice(0, 800),
                           );
+                          setMsg("Homepage applied to your brief.");
                         }}
                       >
-                        Apply to brief
+                        Replace description with homepage
                       </button>
                     </div>
                   )}
                 </details>
-                {history.length > 0 && (
-                  <div className={styles.line}>
-                    <label>
-                      Selection method
-                      <select
-                        value={useHistory ? "history" : "fit"}
-                        onChange={(e) =>
-                          resetBrief() &&
-                          setUseHistory(e.target.value === "history")
-                        }
-                      >
-                        <option value="history">Team history + brief</option>
-                        <option value="fit">
-                          Brief + team preferences only
-                        </option>
-                      </select>
-                    </label>
-                    {useHistory && (
-                      <label>
-                        Reference campaign
-                        <select
-                          value={reference}
-                          onChange={(e) =>
-                            resetBrief() && setReference(e.target.value)
-                          }
-                        >
-                          <option value="">
-                            Automatic · {history.length} lists
-                          </option>
-                          {history.map((r) => (
-                            <option value={r.title} key={r.title}>
-                              {r.title} ({Object.keys(r.members).length})
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
-                  </div>
-                )}
                 <details>
-                  <summary>Adjust terms, audience and bundles</summary>
+                  <summary>Advanced terms and bundles</summary>
                   <div className={styles.line}>
                     <label>
                       Actual fee ($)
                       <input
                         type="number"
-                        min={1}
-                        max={10000000}
+                        min={baseTier.fee}
+                        max={baseTier.high ?? baseTier.fee}
+                        readOnly={!baseTier.high}
                         step={1}
                         value={Number.isFinite(tier.fee) ? tier.fee : ""}
                         onChange={(e) => {
@@ -1037,37 +1015,7 @@ export default function Studio({
                         }
                       />
                     </label>
-                    <label>
-                      Product
-                      <select
-                        value={category}
-                        onChange={(e) =>
-                          editTopics() && setCategory(e.target.value)
-                        }
-                      >
-                        {categories.map((c) => (
-                          <option key={c}>{c}</option>
-                        ))}
-                      </select>
-                    </label>
                   </div>
-                  <label>
-                    Relevant tags (multi-select)
-                    <select
-                      multiple
-                      value={tags}
-                      onChange={(e) =>
-                        editTopics() &&
-                        setTags(
-                          Array.from(e.target.selectedOptions, (o) => o.value),
-                        )
-                      }
-                    >
-                      {choices.map((t) => (
-                        <option key={t}>{t}</option>
-                      ))}
-                    </select>
-                  </label>
                   {policy.agreements?.map((a) => (
                     <button
                       type="button"
@@ -1096,116 +1044,26 @@ export default function Studio({
                     />
                   </label>
                 </details>
-                {!roster && (
-                  <section
-                    className={styles.context}
-                    aria-label="Campaign intelligence"
-                  >
-                    <h3>Campaign intelligence</h3>
-                    <p>
-                      {tier.name} views ·{" "}
-                      {useHistory
-                        ? reference ||
-                          `Automatic history (${history.length} lists)`
-                        : "History off"}
-                    </p>
-                    <p>
-                      <strong>{origin || "Not classified"}</strong> · {category}
-                    </p>
-                    <p>{tags.join(" · ") || "No topics selected"}</p>
-                    {note && (
-                      <p
-                        style={{
-                          whiteSpace: "pre-wrap",
-                          overflowWrap: "anywhere",
-                        }}
-                      >
-                        Your brief: {note}
-                      </p>
-                    )}
-                    {origin === "Homepage excerpts" && research && (
-                      <>
-                        <p>Product: {research.summary}</p>
-                        <p>
-                          Audience:{" "}
-                          {research.audience || "Not specified on the homepage"}
-                        </p>
-                      </>
-                    )}
-                    <details>
-                      <summary>Describe the product manually</summary>
-                      <label>
-                        Product description
-                        <textarea
-                          maxLength={800}
-                          placeholder="What does the product do, and for whom?"
-                          value={description}
-                          onChange={(e) => {
-                            describe(e.target.value);
-                            resetSuggestions();
-                          }}
-                        />
-                      </label>
-                      <div className={styles.line}>
-                        {(["primary", "secondary"] as const).map((k) => (
-                          <label key={k}>
-                            {k === "primary"
-                              ? "Primary audience"
-                              : "Secondary audience"}
-                            <input
-                              maxLength={120}
-                              value={audiences[k]}
-                              placeholder={
-                                k === "primary"
-                                  ? "Who needs this most?"
-                                  : "Optional"
-                              }
-                              onChange={(e) => {
-                                setAudiences({
-                                  ...audiences,
-                                  [k]: e.target.value,
-                                });
-                                resetSuggestions();
-                              }}
-                            />
-                          </label>
-                        ))}
-                      </div>
-                      <p>
-                        Changing this note resets suggested topics. Only public
-                        details, please. The note goes to AI for classification
-                        and is not saved.
-                      </p>
-                    </details>
-                    <button type="button" onClick={previewBrief}>
-                      {note
-                        ? "Preview description topics"
-                        : "Preview name and domain topics"}
-                    </button>
-                    {origin.startsWith("AI") &&
-                      (suggested.primary || suggested.secondary) && (
-                        <p>
-                          Audience suggestions (not verified):{" "}
-                          {[suggested.primary, suggested.secondary]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </p>
-                      )}
-                    <p>
-                      Only category and topics affect matching directly. Edit
-                      them under Adjust terms, audience and bundles.
-                    </p>
-                  </section>
-                )}
                 <p className={styles.disclosure}>
-                  AI receives the client name, domain, optional description,
-                  audience notes and available tags, not directory rates.
-                  Disclose paid work.
+                  AI receives the client name, domain, optional description, and
+                  available topics, not directory rates or past lists. Disclose
+                  paid work.
                 </p>
               </div>
               <aside className={styles.estimate}>
-                <small>Available for creators</small>
-                <strong>{termsOk ? usd(room) : "—"}</strong>
+                <CreatorBudget
+                  standard={standard}
+                  value={creatorBudget}
+                  onChange={(x) => {
+                    markChanged();
+                    setBudget(x);
+                  }}
+                  fee={tier.fee}
+                  repost={tier.repost}
+                  other={other}
+                  margin={margin}
+                  disabled={busy}
+                />
                 {draft && termsOk && (
                   <p aria-live="polite">
                     {usd(cost)} selected ·{" "}
@@ -1224,63 +1082,80 @@ export default function Studio({
                     <dd>{usd(tier.repost)}</dd>
                   </div>
                   <div>
+                    <dt>Reserve</dt>
+                    <dd>{usd(other)}</dd>
+                  </div>
+                  <div>
+                    <dt>Target margin</dt>
+                    <dd>{margin}%</dd>
+                  </div>
+                  <div>
                     <dt>Roster size</dt>
                     <dd>
                       {tier.min} to {tier.max}
                     </dd>
                   </div>
                 </dl>
-                <label>
-                  Reserve for other direct costs ($)
-                  <input
-                    type="number"
-                    min={0}
-                    max={10000000}
-                    step={1}
-                    value={Number.isFinite(other) ? other : ""}
-                    onChange={(e) => {
-                      markChanged();
-                      setOther(e.target.valueAsNumber);
-                    }}
-                  />
-                </label>
+                <details>
+                  <summary>Budget and selection settings</summary>{" "}
+                  <label>
+                    Reserve for other direct costs ($)
+                    <input
+                      type="number"
+                      min={0}
+                      max={10000000}
+                      step={1}
+                      value={Number.isFinite(other) ? other : ""}
+                      onChange={(e) => {
+                        markChanged();
+                        setOther(e.target.valueAsNumber);
+                      }}
+                    />
+                  </label>
+                  <label>
+                    Target margin {margin}%
+                    <input
+                      type="range"
+                      min={policy.margins.min}
+                      max={policy.margins.max}
+                      value={margin}
+                      onChange={(e) => {
+                        markChanged();
+                        setMargin(+e.target.value);
+                      }}
+                    />
+                  </label>
+                  <label>
+                    Selection emphasis
+                    <select
+                      value={method}
+                      onChange={(e) => choose(e.target.value as Method)}
+                      disabled={!!roster}
+                    >
+                      {methods.map((m) => (
+                        <option key={m}>{m}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <p>
+                    {roster
+                      ? "Refine below for the fewest changes. Regenerate to reconsider all unlocked picks."
+                      : "Proven keeps the default ranking. Balanced and Audience fit add increasing weight to matching topics."}
+                  </p>
+                </details>{" "}
                 {!termsOk && (
                   <p role="alert">
-                    Use a positive fee and a reserve of zero or more, in whole
-                    dollars up to $10,000,000.
+                    Check the creator budget, reserve and package fee (
+                    {usd(baseTier.fee)} to {usd(baseTier.high ?? baseTier.fee)}
+                    ).
                   </p>
                 )}
                 {tier.high && <p>Confirm fee, up to {usd(tier.high)}</p>}
-                <label>
-                  Target margin {margin}%
-                  <input
-                    type="range"
-                    min={policy.margins.min}
-                    max={policy.margins.max}
-                    value={margin}
-                    onChange={(e) => {
-                      markChanged();
-                      setMargin(+e.target.value);
-                    }}
-                  />
-                </label>
-                <label>
-                  Selection emphasis
-                  <select
-                    value={method}
-                    onChange={(e) => choose(e.target.value as Method)}
-                    disabled={!!roster}
-                  >
-                    {methods.map((m) => (
-                      <option key={m}>{m}</option>
-                    ))}
-                  </select>
-                </label>
-                <p>
-                  {roster
-                    ? "Refine below for the fewest changes. Regenerate to reconsider all unlocked picks."
-                    : "Proven keeps the default ranking. Balanced and Audience fit add increasing weight to matching topics."}
-                </p>
+                {termsOk && exception && (
+                  <p role="alert">
+                    Above standard allowance. Saving requires explicit approval.
+                  </p>
+                )}
                 {briefError && <p role="alert">{briefError}</p>}
                 <button
                   className={styles.build}
@@ -1290,13 +1165,11 @@ export default function Studio({
                     ? "Working…"
                     : roster
                       ? "Regenerate unlocked picks →"
-                      : applied
-                        ? "Build with selected topics →"
-                        : "Build roster →"}
+                      : "Build roster →"}
                 </button>
                 {!applied && !roster && (
                   <button onClick={() => generate(false)}>
-                    Build with current settings
+                    Build without AI
                   </button>
                 )}
                 <details>
@@ -1322,7 +1195,7 @@ export default function Studio({
                 {draft.client} <small> / {draft.category}</small>
               </h2>
               <p>
-                {origin} · {tags.join(" · ") || "No matching tags selected"}
+                {goals.join(" · ") || "General fit"} · {origin}
               </p>
               <div className={styles.totals}>
                 {[
@@ -1372,7 +1245,7 @@ export default function Studio({
                 policy={policy}
                 flags={flags}
                 tags={tags}
-                key={`${editId}:${tier.fee}:${other}:${margin}`}
+                key={`${editId}:${tier.fee}:${other}:${margin}:${room}`}
                 deals={ds}
                 pool={pool}
                 locked={locked}
@@ -1404,7 +1277,7 @@ export default function Studio({
               )}
               <div className={styles.line}>
                 <button disabled={busy || !!issue} onClick={save}>
-                  Save version
+                  {exception ? "Review override & save" : "Save version"}
                 </button>
                 <button
                   disabled={busy || !!issue}
@@ -1426,21 +1299,17 @@ export default function Studio({
                 </button>
               </div>
               <nav aria-label="Draft views" className={styles.tabs}>
-                {[
-                  "Explore",
-                  "Strategies",
-                  "Roster",
-                  "Add creators",
-                  ...(model ? ["History", "Pairings"] : []),
-                ].map((tab) => (
-                  <button
-                    key={tab}
-                    aria-pressed={view === tab}
-                    onClick={() => setView(tab)}
-                  >
-                    {tab}
-                  </button>
-                ))}
+                {["Explore", "Strategies", "Roster", "Add creators"].map(
+                  (tab) => (
+                    <button
+                      key={tab}
+                      aria-pressed={view === tab}
+                      onClick={() => setView(tab)}
+                    >
+                      {tab}
+                    </button>
+                  ),
+                )}
               </nav>
               <p>
                 {method} · {locked.size} locked · All exports include internal
@@ -1464,9 +1333,8 @@ export default function Studio({
                 <div className={styles.context}>
                   <h3>Same terms, different priorities</h3>
                   <p>
-                    Proven uses your base selection method. Balanced adds 7
-                    points per matching topic; Audience fit adds 20, each capped
-                    at three topics. These are planning weights, not measured
+                    Balanced and Audience fit give increasing priority to
+                    product topics. These are recommendations, not measured
                     outcomes. Locked picks and agreement costs stay intact.
                   </p>
                   {!tags.some((t) => t !== "Roster") && (
@@ -1537,83 +1405,6 @@ export default function Studio({
                       </details>
                     );
                   })}
-                </div>
-              )}
-              {view === "History" && model && (
-                <div className={styles.context}>
-                  <h3>Where this roster comes from</h3>
-                  <div className={styles.line}>
-                    <span>
-                      <strong>
-                        {pastPicks.filter((p) => p.clients >= 2).length}
-                      </strong>{" "}
-                      picked across multiple clients
-                    </span>
-                    <span>
-                      <strong>
-                        {pastPicks.filter((p) => p.posted > 0).length}
-                      </strong>{" "}
-                      marked posted before
-                    </span>
-                    <span>
-                      <strong>
-                        {pastPicks.filter((p) => !p.total).length}
-                      </strong>{" "}
-                      new to the archive
-                    </span>
-                  </div>
-                  <p>
-                    Recent lists, similar team sizes and repeat clients carry
-                    more weight. A shared agreement counts less than an
-                    individual pick. These are selection patterns, not
-                    attributed views.
-                  </p>
-                  {model.sources.slice(0, 4).map(({ r, size }) => {
-                    const handles = Object.keys(r.members);
-                    const overlap = handles.filter((h) =>
-                      selectedHandles.has(h),
-                    );
-                    return (
-                      <details key={r.title}>
-                        <summary>
-                          {r.title} · {overlap.length} of {size} included{" "}
-                          {r.title === reference ? " · chosen reference" : ""}
-                        </summary>
-                        <progress
-                          className="w-full"
-                          max={size}
-                          value={overlap.length}
-                        />
-                        <p>
-                          Shared:{" "}
-                          {overlap.map((h) => "@" + h).join(", ") || "None"}
-                        </p>
-                        <p>
-                          Not selected:{" "}
-                          {handles
-                            .filter((h) => !selectedHandles.has(h))
-                            .map((h) => "@" + h)
-                            .join(", ") || "None"}
-                        </p>
-                      </details>
-                    );
-                  })}
-                </div>
-              )}
-              {model && termsOk && (
-                <div hidden={view !== "Pairings"}>
-                  <RosterCompanions
-                    key={editId}
-                    history={history}
-                    chosen={ds}
-                    pool={pool}
-                    room={room}
-                    limit={tier.max}
-                    fee={tier.fee}
-                    fixed={tier.repost + other}
-                    busy={busy}
-                    onChange={editPicks}
-                  />
                 </div>
               )}
               <p>
